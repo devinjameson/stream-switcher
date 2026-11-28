@@ -4,6 +4,8 @@ A lightweight, always-on-top macOS floating scene switcher for **OBS Studio**, b
 
 Designed to sit in the corner of a non-streaming display so you can click scenes, mute audio, and toggle live streaming with your mouse—no hotkeys or browser tabs required.
 
+<p align="center"><img src="docs/screenshot.png" alt="Stream Switcher: OBS connected, five scenes with Terminal + Cam on air, mic live, app audio off" width="420"></p>
+
 ## Features
 
 * **Live OBS WebSocket v5 sync** — auto-reads port & password directly from `~/Library/Application Support/obs-studio/plugin_config/obs-websocket/config.json` and auto-reconnects if OBS restarts.
