@@ -1,0 +1,27 @@
+{
+  "name": "stream-switcher",
+  "private": true,
+  "type": "module",
+  "version": "0.1.0",
+  "description": "Floating macOS Stream Deck / OBS Studio scene switcher built with Effect UI and Swift WKWebView",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "build:app": "vite build && node scripts/build-app.mjs",
+    "check": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@bc1df069",
+    "@effect/ui-kit": "https://pkg.pr.new/Effect-TS/ui/@effect/ui-kit@bc1df069",
+    "effect": "^4.1.4"
+  },
+  "devDependencies": {
+    "@effect/vitest": "^4.1.4",
+    "@types/node": "^22.0.0",
+    "happy-dom": "^21.0.4",
+    "typescript": "^5.9.3",
+    "vite": "^8.3.6",
+    "vitest": "^5.1.0"
+  }
+}
