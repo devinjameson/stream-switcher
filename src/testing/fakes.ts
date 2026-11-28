@@ -282,4 +282,4 @@ const fakeBridgeLayers = Layer.effectContext(
   })
 )
 
-export const FakeHost = Layer.mergeAll(fakeObsLayers, fakeBridgeLayers)
+export const FakePlatform = Layer.mergeAll(fakeObsLayers, fakeBridgeLayers)

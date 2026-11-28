@@ -3,7 +3,7 @@ import { Locator, TestHost } from "@effect/ui/testing"
 import { assert, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
-import { FakeBridge, FakeHost, FakeObs } from "./testing/fakes.ts"
+import { FakeBridge, FakePlatform, FakeObs } from "./testing/fakes.ts"
 import { StreamSwitcher } from "./StreamSwitcher.ts"
 
 const scene = (title: RegExp) => HtmlLocator.role("button", { name: title })
@@ -21,7 +21,7 @@ const connected = Effect.gen(function*() {
   return play
 })
 
-it.layer(Layer.mergeAll(TestHost.layer(), FakeHost), { buildPerTest: true })("StreamSwitcher", (it) => {
+it.layer(Layer.mergeAll(TestHost.layer(), FakePlatform), { buildPerTest: true })("StreamSwitcher", (it) => {
   it.effect("authenticates with OBS and syncs its scenes on launch", () =>
     Effect.gen(function*() {
       const play = yield* connected
