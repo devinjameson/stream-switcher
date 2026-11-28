@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Be right back</title>
+<style>
+  @font-face {
+    font-family: "Inter Variable";
+    font-weight: 100 900;
+    font-display: block;
+    src: url("fonts/inter.woff2") format("woff2-variations");
+  }
+
+  @font-face {
+    font-family: "JetBrains Mono Variable";
+    font-weight: 100 800;
+    font-display: block;
+    src: url("fonts/jetbrains-mono.woff2") format("woff2-variations");
+  }
+
+  @property --bloom {
+    syntax: "<length-percentage>";
+    inherits: false;
+    initial-value: 0px;
+  }
+
+  :root {
+    --background: oklch(14.1% 0.005 285.823);
+    --foreground: oklch(98.5% 0 0);
+    --muted-foreground: oklch(70.5% 0.015 286.067);
+    --subtle-foreground: oklch(55.2% 0.016 285.938);
+    --card: oklch(17.5% 0.005 285.85);
+    --border: oklch(27.4% 0.006 286.033);
+    --border-strong: oklch(37% 0.013 285.805);
+    --caution: oklch(80% 0.14 80);
+    --font-sans: "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+    --font-mono: "JetBrains Mono Variable", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --column: 160px;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+  }
+
+  body {
+    position: relative;
+    isolation: isolate;
+    width: 1920px;
+    height: 1080px;
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+    background: var(--background);
+    background-image: linear-gradient(to right, var(--border) 1px, transparent 1px);
+    background-size: var(--column) 100%;
+    background-position: center;
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    font-feature-settings: "cv11", "ss01";
+    -webkit-font-smoothing: antialiased;
+  }
+
+  body::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background:
+      linear-gradient(to bottom, var(--background), transparent 30%, transparent 70%, var(--background)),
+      radial-gradient(ellipse 55% 45% at center, color-mix(in oklab, var(--background) 85%, transparent), transparent);
+  }
+
+  body::after {
+    --ring-start: max(0px, var(--bloom) - 260px);
+    --ring-end: calc(var(--bloom) + 100px);
+    --ring-line: color-mix(in oklab, var(--foreground) 35%, transparent);
+    --ring-fill: color-mix(in oklab, var(--foreground) 3%, transparent);
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -2;
+    opacity: 0;
+    background-image:
+      linear-gradient(to right, var(--ring-line) 1px, transparent 1px),
+      linear-gradient(var(--ring-fill), var(--ring-fill));
+    background-size: var(--column) 100%, 100% 100%;
+    background-position: center;
+    mask-image: radial-gradient(
+      circle farthest-corner at center,
+      transparent var(--ring-start),
+      #000 calc(var(--ring-start) * 0.3 + var(--ring-end) * 0.7),
+      transparent var(--ring-end)
+    );
+    animation: bloom 3.4s linear both;
+  }
+
+  main {
+    display: grid;
+    justify-items: center;
+    text-align: center;
+  }
+
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 40px;
+    font-family: var(--font-mono);
+    font-size: 22px;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--caution);
+  }
+
+  .dot {
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--caution);
+    animation: pulse 2s ease-in-out infinite;
+  }
+
+  h1 {
+    font-size: 128px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: -0.035em;
+  }
+
+  p {
+    margin-top: 28px;
+    font-size: 32px;
+    color: var(--muted-foreground);
+  }
+
+  .away {
+    display: inline-flex;
+    align-items: center;
+    gap: 20px;
+    margin-top: 64px;
+    padding: 14px 24px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--card);
+    box-shadow: 0 2px 3px -2px color-mix(in oklab, var(--foreground) 22%, transparent);
+    font-family: var(--font-mono);
+  }
+
+  .away-label {
+    font-size: 18px;
+    font-weight: 500;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--subtle-foreground);
+  }
+
+  .away-clock {
+    font-size: 30px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    color: var(--foreground);
+  }
+
+  @keyframes pulse {
+    50% {
+      opacity: 0.35;
+    }
+  }
+
+  @keyframes bloom {
+    from {
+      --bloom: 0px;
+      opacity: 1;
+    }
+
+    80% {
+      opacity: 1;
+    }
+
+    to {
+      --bloom: calc(130.43% + 300px);
+      opacity: 0;
+    }
+  }
+</style>
+</head>
+<body>
+  <main>
+    <div class="eyebrow"><span class="dot"></span>Stream paused · Mic muted</div>
+    <h1>Be right back</h1>
+    <p>Stepped away for a moment. Hang tight.</p>
+    <div class="away">
+      <span class="away-label">Away for</span>
+      <span class="away-clock" id="clock">00:00</span>
+    </div>
+  </main>
+  <script>
+    const started = Date.now()
+    const clock = document.getElementById("clock")
+    const pad = (n) => String(n).padStart(2, "0")
+    const render = () => {
+      const total = Math.floor((Date.now() - started) / 1000)
+      const h = Math.floor(total / 3600)
+      const m = Math.floor((total % 3600) / 60)
+      const s = total % 60
+      clock.textContent = h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${pad(m)}:${pad(s)}`
+    }
+    render()
+    setInterval(render, 1000)
+  </script>
+</body>
+</html>

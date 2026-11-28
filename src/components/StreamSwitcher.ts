@@ -4,13 +4,16 @@ import { Html } from "@effect/ui/html"
 import { Effect, Layer, Schema, Stream } from "effect"
 import {
   DESKTOP_AUDIO_INPUT,
+  type ObsCommandError,
   ObsEvent,
   ObsScene,
   ObsSnapshot,
   STREAM_MIC_INPUT,
+  WINDOW_CAPTURE_SOURCES,
   describeScene,
   formatStreamClock,
-  isAwayScene
+  isAwayScene,
+  pickReplacementWindow
 } from "../domain/Obs.ts"
 import { NativeBridge } from "../services/NativeBridge.ts"
 import { ObsClient } from "../services/ObsClient.ts"
@@ -30,7 +33,8 @@ export const StreamSwitcherModel = Schema.Struct({
   streaming: Schema.Boolean,
   streamSeconds: Schema.Number,
   confirmingStream: Schema.Boolean,
-  error: Schema.NullOr(Schema.String)
+  error: Schema.NullOr(Schema.String),
+  notice: Schema.NullOr(Schema.String)
 })
 export type StreamSwitcherModel = typeof StreamSwitcherModel.Type
 
@@ -43,17 +47,28 @@ export const StreamSwitcherMessage = UiSchema.TaggedEnum({
   ChangedStreamState: { active: Schema.Boolean },
   ChangedPinState: { pinned: Schema.Boolean },
   TickedStreamClock: {},
+  TickedWindowWatch: {},
   ExpiredStreamConfirm: {},
+  ExpiredNotice: {},
   ClickedScene: { sceneName: Schema.String },
   ClickedMicToggle: {},
   ClickedDesktopAudioToggle: {},
   ClickedStreamToggle: {},
   ClickedPinToggle: {},
   ClickedOpenApp: { path: Schema.String },
+  CheckedWindows: { reboundInputs: Schema.Array(Schema.String) },
   SucceededObsCommand: {},
   FailedObsCommand: { reason: Schema.String }
 })
 export type StreamSwitcherMessage = typeof StreamSwitcherMessage.Type
+
+const reportObsResult = <R>(effect: Effect.Effect<void, ObsCommandError, R>) =>
+  effect.pipe(
+    Effect.match({
+      onSuccess: () => StreamSwitcherMessage.SucceededObsCommand(),
+      onFailure: (err) => StreamSwitcherMessage.FailedObsCommand({ reason: err.reason })
+    })
+  )
 
 export class SwitchScene extends Command.Service<SwitchScene>()(
   "switcher/SwitchScene",
@@ -66,13 +81,7 @@ export class SwitchScene extends Command.Service<SwitchScene>()(
   static readonly layer = this.toLayer(
     Effect.gen(function*() {
       const obs = yield* ObsClient
-      return ({ sceneName }) =>
-        obs.setScene(sceneName).pipe(
-          Effect.match({
-            onSuccess: () => StreamSwitcherMessage.SucceededObsCommand(),
-            onFailure: (err) => StreamSwitcherMessage.FailedObsCommand({ reason: err.reason })
-          })
-        )
+      return ({ sceneName }) => reportObsResult(obs.setScene(sceneName))
     })
   )
 }
@@ -88,13 +97,7 @@ export class ToggleInputMute extends Command.Service<ToggleInputMute>()(
   static readonly layer = this.toLayer(
     Effect.gen(function*() {
       const obs = yield* ObsClient
-      return ({ inputName }) =>
-        obs.toggleInputMute(inputName).pipe(
-          Effect.match({
-            onSuccess: () => StreamSwitcherMessage.SucceededObsCommand(),
-            onFailure: (err) => StreamSwitcherMessage.FailedObsCommand({ reason: err.reason })
-          })
-        )
+      return ({ inputName }) => reportObsResult(obs.toggleInputMute(inputName))
     })
   )
 }
@@ -110,13 +113,7 @@ export class StartStream extends Command.Service<StartStream>()(
   static readonly layer = this.toLayer(
     Effect.gen(function*() {
       const obs = yield* ObsClient
-      return () =>
-        obs.startStream.pipe(
-          Effect.match({
-            onSuccess: () => StreamSwitcherMessage.SucceededObsCommand(),
-            onFailure: (err) => StreamSwitcherMessage.FailedObsCommand({ reason: err.reason })
-          })
-        )
+      return () => reportObsResult(obs.startStream)
     })
   )
 }
@@ -132,13 +129,35 @@ export class StopStream extends Command.Service<StopStream>()(
   static readonly layer = this.toLayer(
     Effect.gen(function*() {
       const obs = yield* ObsClient
+      return () => reportObsResult(obs.stopStream)
+    })
+  )
+}
+
+export class RebindWindows extends Command.Service<RebindWindows>()(
+  "switcher/RebindWindows",
+  {
+    args: {},
+    success: StreamSwitcherMessage,
+    mode: "switch"
+  }
+) {
+  static readonly layer = this.toLayer(
+    Effect.gen(function*() {
+      const obs = yield* ObsClient
       return () =>
-        obs.stopStream.pipe(
-          Effect.match({
-            onSuccess: () => StreamSwitcherMessage.SucceededObsCommand(),
-            onFailure: (err) => StreamSwitcherMessage.FailedObsCommand({ reason: err.reason })
-          })
-        )
+        Effect.forEach(WINDOW_CAPTURE_SOURCES, (source) =>
+          obs.windowBinding(source.inputName).pipe(
+            Effect.flatMap((binding) => {
+              const windowId = pickReplacementWindow(binding, source.appName)
+              return windowId === null
+                ? Effect.succeed([])
+                : obs.bindWindow(source.inputName, windowId).pipe(Effect.as([source.inputName]))
+            }),
+            Effect.orElseSucceed((): ReadonlyArray<string> => [])
+          )).pipe(
+            Effect.map((rebound) => StreamSwitcherMessage.CheckedWindows({ reboundInputs: rebound.flat() }))
+          )
     })
   )
 }
@@ -183,6 +202,8 @@ const obsEventToMessage = (event: ObsEvent): StreamSwitcherMessage =>
     StreamStateChanged: ({ active }) => StreamSwitcherMessage.ChangedStreamState({ active })
   })
 
+const OBS_APP = "/Applications/OBS.app"
+
 const StreamSwitcherDef = Html.component({
   name: "StreamSwitcher",
   props: StreamSwitcherProps,
@@ -190,119 +211,116 @@ const StreamSwitcherDef = Html.component({
   message: StreamSwitcherMessage
 })
 
+const icon = StreamSwitcherDef.fragment((h, name: string) =>
+  h.span.class("icon", `icon-${name}`).attr("aria-hidden", "true")
+)
+
 const sceneRow = StreamSwitcherDef.fragment((h, scene: ObsScene, currentScene: string) => {
   const meta = describeScene(scene.sceneName)
   const isActive = scene.sceneName === currentScene
-  const tagText = isActive ? (meta.isAway ? "PAUSED" : "ON AIR") : "SWITCH"
 
   return Button(h, {
     onPress: StreamSwitcherMessage.ClickedScene({ sceneName: scene.sceneName })
   })
-    .class("scene-btn", isActive && "active", meta.isAway && "away")
+    .class("scene-row", isActive && "active", meta.isAway && "away")
     .attr("aria-pressed", String(isActive))
     .children(
-      h.div.class("scene-left").children(
-        h.div.class("scene-icon").children(meta.icon),
-        h.div.children(
-          h.div.class("scene-title").children(meta.title),
-          h.div.class("scene-sub").children(meta.subtitle)
-        )
+      h.span.class("scene-icon").children(icon(h, meta.icon)),
+      h.span.class("scene-text").children(
+        h.span.class("scene-title").children(meta.title),
+        h.span.class("scene-sub").children(meta.subtitle)
       ),
-      h.div.class("live-tag").children(tagText)
+      h.span.class("scene-tag").children(isActive ? (meta.isAway ? "Paused" : "On air") : "Switch")
     )
 })
 
 const streamSwitcherView = StreamSwitcherDef.view((h, model) => {
   const visibleScenes = model.scenes.filter((scene) => !scene.sceneName.startsWith("_"))
   const inAwayScene = isAwayScene(model.currentScene)
-
-  const micLabel = inAwayScene
-    ? "🔒 Mic Off (Away)"
-    : model.micMuted
-    ? "🔇 Mic Muted"
-    : "🎙 Mic Live"
-
-  const micHint = inAwayScene
-    ? "Scene Muted"
-    : model.micMuted
-    ? "Click to Unmute"
-    : "Click to Mute"
+  const micOff = inAwayScene || model.micMuted
 
   const streamButtonLabel = model.confirmingStream
     ? (model.streaming ? "Confirm End?" : "Confirm Go Live?")
     : (model.streaming ? "End Stream" : "Go Live")
 
   return h.div.class("app-shell").children(
-    h.div.class("topbar").children(
-      h.div.class("conn-pill", model.connected && "connected").children(
+    h.div.class("titlebar").children(
+      h.span.class("eyebrow").children("Stream Switcher"),
+      h.span.class("conn", model.connected && "connected").children(
         h.span.class("dot"),
-        h.span(model.connected ? "OBS Connected" : "Waiting for OBS…")
-      ),
-      Button(h, { onPress: StreamSwitcherMessage.ClickedPinToggle() })
-        .class("pin-btn", model.pinned && "active")
-        .children(model.pinned ? "📌 Pinned on Top" : "📌 Pin on Top")
+        model.connected ? "OBS connected" : "Waiting for OBS…"
+      )
     ),
     !model.connected
-      ? h.div.class("offline-box").children(
+      ? h.div.class("offline").children(
+        h.span.class("eyebrow").children("Offline"),
         h.h2("OBS Studio isn’t running"),
-        h.p("Open OBS on this non-streaming display and your clickable scene buttons will light up automatically."),
-        Button(h, {
-          onPress: StreamSwitcherMessage.ClickedOpenApp({ path: "/Applications/OBS.app" })
-        })
-          .class("primary-btn")
+        h.p("Open OBS and the scene list lights up on its own."),
+        Button(h, { onPress: StreamSwitcherMessage.ClickedOpenApp({ path: OBS_APP }) })
+          .class("btn", "btn-primary")
           .children("Launch OBS Studio")
       )
       : h.div.class("deck").children(
-        h.div.class("section-header").children(
-          h.div.class("section-label").children("Click to Switch Live View"),
-          h.div.class("effect-badge").children("Effect UI")
+        h.div.class("masthead", model.streaming && "live").children(
+          h.div.class("on-air").children(
+            h.span.class("eyebrow", "on-air-label").children(model.streaming ? "Live" : "Offline"),
+            h.span.class("clock").attr("role", "timer").children(formatStreamClock(model.streamSeconds))
+          ),
+          Button(h, { onPress: StreamSwitcherMessage.ClickedStreamToggle() })
+            .class(
+              "btn",
+              model.confirmingStream ? "btn-danger" : model.streaming ? "btn-outline-danger" : "btn-primary"
+            )
+            .children(streamButtonLabel)
         ),
         model.error !== null &&
-          h.div.class("error-banner").attr("role", "alert").children(model.error),
-        h.div.class("scenes-grid").children(
+          h.div.class("banner", "banner-error").attr("role", "alert").children(model.error),
+        model.notice !== null &&
+          h.div.class("banner").attr("role", "status").children(model.notice),
+        h.div.class("section-head").children(
+          h.span.class("eyebrow").children("Scenes"),
+          h.span.class("eyebrow", "count").children(String(visibleScenes.length).padStart(2, "0"))
+        ),
+        h.div.class("scene-list").children(
           ...visibleScenes.map((scene) => sceneRow(h, scene, model.currentScene))
         ),
+        h.div.class("section-head").children(h.span.class("eyebrow").children("Audio")),
         h.div.class("audio-row").children(
           Button(h, {
             props: { disabled: inAwayScene },
             onPress: StreamSwitcherMessage.ClickedMicToggle()
           })
-            .class("audio-btn", inAwayScene || model.micMuted ? "mic-muted" : "mic-live")
+            .class("toggle", micOff ? "off" : "on")
             .children(
-              h.span(micLabel),
-              h.span.class("audio-hint").children(micHint)
+              icon(h, micOff ? "mic-off" : "mic"),
+              h.span.class("toggle-label").children(
+                inAwayScene ? "Mic off (away)" : model.micMuted ? "Mic muted" : "Mic live"
+              )
             ),
           Button(h, { onPress: StreamSwitcherMessage.ClickedDesktopAudioToggle() })
-            .class("audio-btn", !model.desktopMuted && "desk-on")
+            .class("toggle", model.desktopMuted ? "off" : "on")
             .children(
-              h.span(model.desktopMuted ? "🔕 App Audio Off" : "🔊 App Audio On")
+              icon(h, model.desktopMuted ? "volume-off" : "volume"),
+              h.span.class("toggle-label").children(model.desktopMuted ? "App audio off" : "App audio on")
             )
-        ),
-        h.div.class("stream-bar", model.streaming && "streaming").children(
-          h.div.class("stream-state").children(
-            model.streaming ? `🔴 LIVE · ${formatStreamClock(model.streamSeconds)}` : "● OFFLINE"
-          ),
-          Button(h, { onPress: StreamSwitcherMessage.ClickedStreamToggle() })
-            .class("stream-toggle", model.confirmingStream && "confirm")
-            .children(streamButtonLabel)
         )
       ),
-    h.div.class("quick-row").children(
-      Button(h, {
-        onPress: StreamSwitcherMessage.ClickedOpenApp({ path: "/Applications/OBS.app" })
-      })
-        .class("quick-btn")
-        .children("Open OBS"),
-      Button(h, {
-        onPress: StreamSwitcherMessage.ClickedOpenApp({ path: "/Applications/Social Stream.app" })
-      })
-        .class("quick-btn")
-        .children("Open Chat"),
-      Button(h, {
-        onPress: StreamSwitcherMessage.ClickedOpenApp({ path: "/Applications/Brave Browser.app" })
-      })
-        .class("quick-btn")
-        .children("Open Brave")
+    h.div.class("footer").children(
+      h.div.class("links").children(
+        Button(h, { onPress: StreamSwitcherMessage.ClickedOpenApp({ path: OBS_APP }) })
+          .class("link")
+          .children("Open OBS"),
+        Button(h, { onPress: StreamSwitcherMessage.ClickedOpenApp({ path: "/Applications/Social Stream.app" }) })
+          .class("link")
+          .children("Open Chat"),
+        Button(h, { onPress: StreamSwitcherMessage.ClickedOpenApp({ path: "/Applications/Brave Browser.app" }) })
+          .class("link")
+          .children("Open Brave")
+      ),
+      Button(h, { onPress: StreamSwitcherMessage.ClickedPinToggle() })
+        .class("link", "pin", model.pinned && "active")
+        .attr("aria-pressed", String(model.pinned))
+        .children(icon(h, "pin"), model.pinned ? "Pinned" : "Pin on top")
     )
   )
 })
@@ -318,7 +336,8 @@ export const StreamSwitcherNoDeps = StreamSwitcherDef.make({
     streaming: false,
     streamSeconds: 0,
     confirmingStream: false,
-    error: null
+    error: null,
+    notice: null
   }),
   update: {
     ConnectedObs: ($) => $.evolve({ connected: true, error: null }),
@@ -358,7 +377,9 @@ export const StreamSwitcherNoDeps = StreamSwitcherDef.make({
       $.model.streaming
         ? $.evolve({ streamSeconds: (seconds) => seconds + 1 })
         : $.model,
+    TickedWindowWatch: ($) => $.run(RebindWindows.make()),
     ExpiredStreamConfirm: ($) => $.evolve({ confirmingStream: false }),
+    ExpiredNotice: ($) => $.evolve({ notice: null }),
     ClickedScene: ($, { sceneName }) =>
       $.evolve({ error: null }).run(SwitchScene.make({ sceneName })),
     ClickedMicToggle: ($) =>
@@ -375,6 +396,10 @@ export const StreamSwitcherNoDeps = StreamSwitcherDef.make({
         ),
     ClickedPinToggle: ($) => $.evolve({ pinned: (pinned) => !pinned }).run(TogglePin.make()),
     ClickedOpenApp: ($, { path }) => $.run(OpenApp.make({ path })),
+    CheckedWindows: ($, { reboundInputs }) =>
+      reboundInputs.length === 0
+        ? $.model
+        : $.evolve({ notice: `Relinked ${reboundInputs.join(", ")} to its open window` }),
     SucceededObsCommand: ($) => $.evolve({ error: null }),
     FailedObsCommand: ($, { reason }) => $.evolve({ error: reason })
   },
@@ -398,10 +423,15 @@ export const StreamSwitcherNoDeps = StreamSwitcherDef.make({
       ).pipe(Stream.map((pinned) => StreamSwitcherMessage.ChangedPinState({ pinned })))
     ),
     model.connected &&
+      Subscription.make(
+        "window-watch",
+        Stream.tick("4 seconds").pipe(Stream.as(StreamSwitcherMessage.TickedWindowWatch()))
+      ),
+    model.connected &&
       model.streaming &&
       Subscription.make(
         "stream-clock",
-        Stream.tick("1 second").pipe(Stream.as(StreamSwitcherMessage.TickedStreamClock()))
+        Stream.tick("1 second").pipe(Stream.drop(1), Stream.as(StreamSwitcherMessage.TickedStreamClock()))
       ),
     model.confirmingStream &&
       Subscription.make(
@@ -409,6 +439,11 @@ export const StreamSwitcherNoDeps = StreamSwitcherDef.make({
         Stream.fromEffect(
           Effect.as(Effect.sleep("3500 millis"), StreamSwitcherMessage.ExpiredStreamConfirm())
         )
+      ),
+    model.notice !== null &&
+      Subscription.make(
+        "notice-timeout",
+        Stream.fromEffect(Effect.as(Effect.sleep("6 seconds"), StreamSwitcherMessage.ExpiredNotice()))
       )
   ],
   head: ({ model }) => [
@@ -424,6 +459,7 @@ export const StreamSwitcher = StreamSwitcherNoDeps.pipe(
       ToggleInputMute.layer,
       StartStream.layer,
       StopStream.layer,
+      RebindWindows.layer,
       TogglePin.layer,
       OpenApp.layer
     )

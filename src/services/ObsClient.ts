@@ -1,10 +1,12 @@
 import { Context, Effect, Layer, PubSub, Stream } from "effect"
 import {
+  type CaptureWindow,
   DESKTOP_AUDIO_INPUT,
   ObsCommandError,
   ObsEvent,
   type ObsScene,
-  STREAM_MIC_INPUT
+  STREAM_MIC_INPUT,
+  type WindowBinding
 } from "../domain/Obs.ts"
 import { sha256Base64 } from "../domain/Sha256.ts"
 
@@ -32,6 +34,8 @@ export class ObsClient extends Context.Service<ObsClient, {
   toggleInputMute(inputName: string): Effect.Effect<void, ObsCommandError>
   readonly startStream: Effect.Effect<void, ObsCommandError>
   readonly stopStream: Effect.Effect<void, ObsCommandError>
+  windowBinding(inputName: string): Effect.Effect<WindowBinding, ObsCommandError>
+  bindWindow(inputName: string, windowId: number): Effect.Effect<void, ObsCommandError>
 }>()("app/ObsClient") {
   static readonly layerWebSocket = (config: ObsConnectionConfig) =>
     Layer.effect(
@@ -217,21 +221,43 @@ export class ObsClient extends Context.Service<ObsClient, {
           })
         )
 
-        const callVoid = (requestType: string, requestData: Record<string, unknown> = {}) =>
+        const call = (requestType: string, requestData: Record<string, unknown> = {}) =>
           Effect.tryPromise({
             try: () => callRaw(requestType, requestData),
             catch: (err) =>
               new ObsCommandError({
                 reason: typeof err === "string" ? err : err instanceof Error ? err.message : "OBS command failed"
               })
-          }).pipe(Effect.asVoid)
+          })
+
+        const callVoid = (requestType: string, requestData: Record<string, unknown> = {}) =>
+          call(requestType, requestData).pipe(Effect.asVoid)
+
+        const windowBinding = (inputName: string) =>
+          Effect.gen(function*() {
+            const settings = yield* call("GetInputSettings", { inputName })
+            const list = yield* call("GetInputPropertiesListPropertyItems", { inputName, propertyName: "window" })
+            const inputSettings = (settings.inputSettings ?? {}) as Record<string, unknown>
+            const items: ReadonlyArray<unknown> = Array.isArray(list.propertyItems) ? list.propertyItems : []
+            const windows: Array<CaptureWindow> = items.flatMap((item) => {
+              const { itemName, itemValue } = (item ?? {}) as { itemName?: unknown; itemValue?: unknown }
+              return typeof itemName === "string" && typeof itemValue === "number"
+                ? [{ name: itemName, id: itemValue }]
+                : []
+            })
+            const boundId = typeof inputSettings.window === "number" ? inputSettings.window : 0
+            return { boundId, windows } satisfies WindowBinding
+          })
 
         return ObsClient.of({
           events: Stream.fromPubSub(pubsub),
           setScene: (sceneName) => callVoid("SetCurrentProgramScene", { sceneName }),
           toggleInputMute: (inputName) => callVoid("ToggleInputMute", { inputName }),
           startStream: callVoid("StartStream"),
-          stopStream: callVoid("StopStream")
+          stopStream: callVoid("StopStream"),
+          windowBinding,
+          bindWindow: (inputName, windowId) =>
+            callVoid("SetInputSettings", { inputName, inputSettings: { window: windowId }, overlay: true })
         })
       })
     )

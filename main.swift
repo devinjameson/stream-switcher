@@ -95,6 +95,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         )
         window.title = "Stream Switcher"
         window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
         window.isMovableByWindowBackground = true
         window.backgroundColor = NSColor(calibratedRed: 0.06, green: 0.07, blue: 0.10, alpha: 1.0)
         window.minSize = NSSize(width: 340, height: 460)
