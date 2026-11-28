@@ -1,9 +1,9 @@
+import { DESKTOP_AUDIO_INPUT, offlineObsState, STREAM_MIC_INPUT } from "#domain/Obs"
 import { Component } from "@effect/ui"
 import { Story } from "@effect/ui/testing"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { DESKTOP_AUDIO_INPUT, STREAM_MIC_INPUT } from "../domain/Obs.ts"
-import { sampleSnapshot } from "../testing/fakes.ts"
+import { sampleObsState } from "./testing/fakes.ts"
 import {
   OpenApp,
   RebindWindows,
@@ -15,101 +15,111 @@ import {
   ToggleInputMute
 } from "./StreamSwitcher.ts"
 
-const synced = Effect.gen(function*() {
+const live = { ...sampleObsState, streamStartedAt: 1_000 }
+
+const connected = Effect.gen(function*() {
   const s = yield* Story.make(StreamSwitcherNoDeps, { initialPinned: true })
-  s.send(StreamSwitcherMessage.SyncedObs({ snapshot: sampleSnapshot }))
+  s.loaded("obs", sampleObsState)
   return s
 })
 
 describe("StreamSwitcher (Story)", () => {
-  it.effect("starts disconnected, listening only for OBS and pin changes", () =>
+  it.effect("listens only for pin changes until OBS connects", () =>
     Effect.gen(function*() {
       const s = yield* Story.make(StreamSwitcherNoDeps, { initialPinned: true })
-      assert.isFalse(s.model.connected)
+      s.loaded("obs", offlineObsState)
       assert.isTrue(s.model.pinned)
-      assert.deepStrictEqual(s.subscriptions, ["obs-events", "pin-changes"])
+      assert.deepStrictEqual(s.subscriptions, ["pin-changes"])
     }))
 
-  it.effect("adopts the OBS snapshot and starts watching capture windows", () =>
+  it.effect("watches capture windows once OBS is connected", () =>
     Effect.gen(function*() {
-      const s = yield* synced
-      assert.isTrue(s.model.connected)
-      assert.strictEqual(s.model.currentScene, "1 - Camera Only")
+      const s = yield* connected
       assert.include(s.subscriptions, "window-watch")
+      assert.notInclude(s.subscriptions, "stream-clock")
     }))
 
   it.effect("switches scenes through SwitchScene", () =>
     Effect.gen(function*() {
-      const s = yield* synced
-      s.send(StreamSwitcherMessage.ClickedScene({ sceneName: "2 - Brave + Cam" }))
-        .expectExact(SwitchScene)
+      const s = yield* connected
+      s.send(StreamSwitcherMessage.ClickedScene({ sceneName: "2 - Brave + Cam" })).expectExact(SwitchScene)
       assert.deepStrictEqual(s.pending[0]?.command.args, { sceneName: "2 - Brave + Cam" })
-      s.resolve(SwitchScene, StreamSwitcherMessage.SucceededObsCommand())
+      s.resolve(SwitchScene, Component.noop)
     }))
 
   it.effect("issues nothing for a mic click on Step Away", () =>
     Effect.gen(function*() {
-      const s = yield* synced
-      s.send(StreamSwitcherMessage.ChangedProgramScene({ sceneName: "5 - Step Away (Muted)" }))
+      const s = yield* connected
+      s.loaded("obs", { ...sampleObsState, currentScene: "5 - Step Away (Muted)" })
       s.send(StreamSwitcherMessage.ClickedMicToggle())
       assert.strictEqual(s.pending.length, 0)
     }))
 
   it.effect("toggles the stream mic and desktop audio by input name", () =>
     Effect.gen(function*() {
-      const s = yield* synced
+      const s = yield* connected
       s.send(StreamSwitcherMessage.ClickedMicToggle()).expectExact(ToggleInputMute)
       assert.deepStrictEqual(s.pending[0]?.command.args, { inputName: STREAM_MIC_INPUT })
-      s.resolve(ToggleInputMute, StreamSwitcherMessage.SucceededObsCommand())
+      s.resolve(ToggleInputMute, Component.noop)
 
       s.send(StreamSwitcherMessage.ClickedDesktopAudioToggle()).expectExact(ToggleInputMute)
       assert.deepStrictEqual(s.pending[0]?.command.args, { inputName: DESKTOP_AUDIO_INPUT })
-      s.resolve(ToggleInputMute, StreamSwitcherMessage.SucceededObsCommand())
+      s.resolve(ToggleInputMute, Component.noop)
     }))
 
   it.effect("arms Go Live on the first click and lets the confirmation expire", () =>
     Effect.gen(function*() {
-      const s = yield* synced
+      const s = yield* connected
       s.send(StreamSwitcherMessage.ClickedStreamToggle())
-      assert.isTrue(s.model.confirmingStream)
+      assert.strictEqual(s.model.confirming, "GoLive")
       assert.include(s.subscriptions, "confirm-stream-timeout")
 
       s.send(StreamSwitcherMessage.ExpiredStreamConfirm())
-      assert.isFalse(s.model.confirmingStream)
+      assert.isNull(s.model.confirming)
       assert.notInclude(s.subscriptions, "confirm-stream-timeout")
       assert.strictEqual(s.pending.length, 0)
     }))
 
-  it.effect("starts and stops the stream on a confirmed second click, ticking the clock while live", () =>
+  it.effect("starts on a confirmed click, runs the clock while live, and stops on a confirmed click", () =>
     Effect.gen(function*() {
-      const s = yield* synced
+      const s = yield* connected
       s.send(StreamSwitcherMessage.ClickedStreamToggle())
         .send(StreamSwitcherMessage.ClickedStreamToggle())
         .expectExact(StartStream)
-        .resolve(StartStream, StreamSwitcherMessage.SucceededObsCommand())
+        .resolve(StartStream, Component.noop)
 
-      s.send(StreamSwitcherMessage.ChangedStreamState({ active: true }))
+      s.loaded("obs", live)
       assert.include(s.subscriptions, "stream-clock")
-      s.send(StreamSwitcherMessage.TickedStreamClock())
-      assert.strictEqual(s.model.streamSeconds, 1)
+      s.send(StreamSwitcherMessage.TickedStreamClock({ now: 4_000 }))
+      assert.strictEqual(s.model.now, 4_000)
 
       s.send(StreamSwitcherMessage.ClickedStreamToggle())
         .send(StreamSwitcherMessage.ClickedStreamToggle())
         .expectExact(StopStream)
-        .resolve(StopStream, StreamSwitcherMessage.SucceededObsCommand())
+        .resolve(StopStream, Component.noop)
+    }))
+
+  it.effect("re-arms instead of acting when OBS changes the stream between clicks", () =>
+    Effect.gen(function*() {
+      const s = yield* connected
+      s.send(StreamSwitcherMessage.ClickedStreamToggle())
+      s.loaded("obs", live)
+      s.send(StreamSwitcherMessage.ClickedStreamToggle())
+      assert.strictEqual(s.pending.length, 0)
+      assert.strictEqual(s.model.confirming, "End")
     }))
 
   it.effect("rebinds capture windows on each watch tick and shows a notice until it expires", () =>
     Effect.gen(function*() {
-      const s = yield* synced
+      const s = yield* connected
       s.send(StreamSwitcherMessage.TickedWindowWatch())
         .expectExact(RebindWindows)
-        .resolve(RebindWindows, StreamSwitcherMessage.CheckedWindows({ reboundInputs: [] }))
+        .resolve(RebindWindows, StreamSwitcherMessage.CompletedRebindWindows({ reboundInputs: [] }))
       assert.isNull(s.model.notice)
 
       s.send(StreamSwitcherMessage.TickedWindowWatch())
         .expectExact(RebindWindows)
-        .resolve(RebindWindows, StreamSwitcherMessage.CheckedWindows({ reboundInputs: ["Ghostty Terminal"] }))
+        .resolve(RebindWindows, StreamSwitcherMessage.CompletedRebindWindows({ reboundInputs: ["Ghostty Terminal"] }))
       assert.include(s.model.notice ?? "", "Ghostty Terminal")
       assert.include(s.subscriptions, "notice-timeout")
 
@@ -117,24 +127,33 @@ describe("StreamSwitcher (Story)", () => {
       assert.isNull(s.model.notice)
     }))
 
-  it.effect("keeps an OBS failure until the next successful command", () =>
+  it.effect("shows a failed scene switch until the next click", () =>
     Effect.gen(function*() {
-      const s = yield* synced
+      const s = yield* connected
       s.send(StreamSwitcherMessage.ClickedScene({ sceneName: "2 - Brave + Cam" }))
         .expectExact(SwitchScene)
-        .resolve(SwitchScene, StreamSwitcherMessage.FailedObsCommand({ reason: "boom" }))
+        .resolve(SwitchScene, StreamSwitcherMessage.FailedSwitchScene({ reason: "boom" }))
       assert.strictEqual(s.model.error, "boom")
 
       s.send(StreamSwitcherMessage.ClickedScene({ sceneName: "2 - Brave + Cam" }))
       assert.isNull(s.model.error)
-      s.expectExact(SwitchScene).resolve(SwitchScene, StreamSwitcherMessage.SucceededObsCommand())
+      s.expectExact(SwitchScene).resolve(SwitchScene, Component.noop)
     }))
 
-  it.effect("launches native apps via OpenApp", () =>
+  it.effect("opens each quick-launch app by its path", () =>
     Effect.gen(function*() {
       const s = yield* Story.make(StreamSwitcherNoDeps, { initialPinned: true })
-      s.send(StreamSwitcherMessage.ClickedOpenApp({ path: "/Applications/OBS.app" }))
-        .expectExact(OpenApp)
-        .resolve(OpenApp, Component.noop)
+      s.loaded("obs", offlineObsState)
+      const opens = [
+        [StreamSwitcherMessage.ClickedLaunchObs(), "/Applications/OBS.app"],
+        [StreamSwitcherMessage.ClickedOpenObs(), "/Applications/OBS.app"],
+        [StreamSwitcherMessage.ClickedOpenChat(), "/Applications/Social Stream.app"],
+        [StreamSwitcherMessage.ClickedOpenBrave(), "/Applications/Brave Browser.app"]
+      ] as const
+      for (const [message, path] of opens) {
+        s.send(message).expectExact(OpenApp)
+        assert.deepStrictEqual(s.pending[0]?.command.args, { path })
+        s.resolve(OpenApp, Component.noop)
+      }
     }))
 })

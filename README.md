@@ -16,11 +16,15 @@ Designed to sit in the corner of a non-streaming display so you can click scenes
 
 ## Architecture
 
-* `src/components/StreamSwitcher.ts` — `Html.component` with `Schema` props/model, `UiSchema.TaggedEnum` messages, `Command.Service`s, keyed `Subscription`s, and `@effect/ui-kit` `Button`s.
-* `src/services/ObsClient.ts` — Effect `Context.Service` + `Layer` wrapping OBS WebSocket v5 (`PubSub` event stream + scoped finalizer).
-* `src/services/NativeBridge.ts` — Effect `Context.Service` bridging `WKScriptMessageHandler` (`togglePin`, `openApp`).
-* `src/domain/Obs.ts` & `src/domain/Sha256.ts` — domain Schemas, helpers, and pure-TS SHA-256 auth for `file://` `WKWebView`.
-* `src/testing/fakes.ts` — in-memory OBS and native host `Layer`s for Play tests.
+Laid out as the [Effect UI docs](https://github.com/Effect-TS/ui) describe: the root component at the top, shared types in `domain`, queries in `queries`, and services grouped by feature.
+
+* `src/StreamSwitcher.ts` — the root `Html.component`. The Model holds only what the user did (pin, the Go Live confirmation, errors and notices). OBS's live state is the `obs` query, read from `h.queries`. Commands are silent on success and report `Failed*` messages. It provides its own domain Layers.
+* `src/queries/GetObsState.ts` — a `Query.StreamService` over OBS's live state, so every watcher shares one stream.
+* `src/obs/services/ObsClient.ts` — OBS WebSocket v5 client on Effect's `Socket`: one scoped session per connection (Hello → Identify → Identified), `Deferred`-backed requests with a timeout, Schema-decoded frames and responses, a reconnect loop, and OBS state kept in a `SubscriptionRef`.
+* `src/host/services/NativeBridge.ts` — bridges the Swift host's `WKScriptMessageHandler` (`togglePin`, `openApp`) and its pin callback.
+* `src/domain/` — Schemas and pure functions: `Obs.ts` (OBS state and how each event changes it, scene metadata, window picking), `ObsProtocol.ts` (wire frames, responses, auth), and `Sha256.ts` (pure-TS SHA-256, since `crypto.subtle` is unavailable to a `file://` `WKWebView`). Imported as `#domain/*`.
+* `src/main.ts` — the entry. It provides only platform Layers: the WebSocket constructor, connection details and the native bridge.
+* `src/testing/fakes.ts` — an in-memory OBS server behind a fake `WebSocket`, speaking the real protocol including the auth challenge, and a fake native host. Play tests run the real `ObsClient` against it.
 * `obs/` — `configure_obs.py` (writes the OBS profile, scenes, websocket and multistream config), the Step Away card, and `obsws.py`, a tiny OBS WebSocket client for scripting.
 * `scripts/snap.swift` — renders `ui.html` (or the Step Away card) to a PNG in an offscreen `WKWebView`, no screen-recording permission needed.
 * `main.swift` — ~130-line macOS `AppKit` + `WKWebView` shell.

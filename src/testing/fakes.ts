@@ -1,13 +1,9 @@
+import { type CaptureWindow, type ObsSnapshot, type ObsState, STREAM_MIC_INPUT } from "#domain/Obs"
+import { authenticate } from "#domain/ObsProtocol"
 import { Context, Effect, Layer, PubSub, Stream } from "effect"
-import {
-  type CaptureWindow,
-  ObsCommandError,
-  ObsEvent,
-  type ObsSnapshot,
-  STREAM_MIC_INPUT
-} from "../domain/Obs.ts"
-import { NativeBridge } from "../services/NativeBridge.ts"
-import { ObsClient } from "../services/ObsClient.ts"
+import { Socket } from "effect/socket"
+import { NativeBridge } from "../host/services/NativeBridge.ts"
+import { ObsConnection } from "../obs/services/ObsClient.ts"
 
 export const sampleSnapshot: ObsSnapshot = {
   scenes: [
@@ -24,99 +20,233 @@ export const sampleSnapshot: ObsSnapshot = {
   streamSeconds: 0
 }
 
-export interface FakeObsState {
-  snapshot: ObsSnapshot
-  windows: ReadonlyArray<CaptureWindow>
-  readonly bound: Map<string, number>
-  failNextCommand: string | null
+export const sampleObsState: ObsState = {
+  connected: true,
+  scenes: sampleSnapshot.scenes,
+  currentScene: sampleSnapshot.currentScene,
+  micMuted: false,
+  desktopMuted: true,
+  streamStartedAt: null
 }
 
-export class FakeObs extends Context.Service<FakeObs, {
-  readonly state: FakeObsState
-  readonly events: PubSub.PubSub<ObsEvent>
-  readonly connect: Effect.Effect<void>
-  readonly disconnect: Effect.Effect<void>
-  reopenWindow(appName: string, newId: number): Effect.Effect<void>
-}>()("test/FakeObs") {
-  static readonly layer = Layer.effect(
-    FakeObs,
-    Effect.gen(function*() {
-      const events = yield* PubSub.unbounded<ObsEvent>()
-      const state: FakeObsState = {
-        snapshot: sampleSnapshot,
-        windows: [
-          { name: "[Brave Browser] Stream", id: 101 },
-          { name: "[T3 Code (Beta)] T3 Code (Beta)", id: 102 },
-          { name: "[Ghostty] ~", id: 103 }
-        ],
-        bound: new Map([["Brave Stream Browser", 101], ["T3 Code Window", 102], ["Ghostty Terminal", 103]]),
-        failNextCommand: null
-      }
-      const emit = (event: ObsEvent) => PubSub.publish(events, event).pipe(Effect.asVoid)
+const PASSWORD = "fake-obs-password"
+const SALT = "fake-salt"
+const CHALLENGE = "fake-challenge"
 
-      return FakeObs.of({
-        state,
-        events,
-        connect: Effect.suspend(() =>
-          emit(ObsEvent.Connected()).pipe(Effect.andThen(emit(ObsEvent.Synced({ snapshot: state.snapshot }))))
-        ),
-        disconnect: emit(ObsEvent.Disconnected()),
-        reopenWindow: (appName, newId) =>
-          Effect.sync(() => {
-            state.windows = state.windows.map((w) => w.name.startsWith(`[${appName}`) ? { ...w, id: newId } : w)
-          })
-      })
-    })
-  )
+type Listener = (event: Socket.WebSocketEvent) => void
+type EventType = "open" | "message" | "error" | "close"
+
+interface ObsRequest {
+  readonly requestType: string
+  readonly requestId: string
+  readonly requestData: Record<string, any>
 }
 
-const fakeObsClient = Layer.effect(
-  ObsClient,
-  Effect.gen(function*() {
-    const { state, events } = yield* FakeObs
-    const emit = (event: ObsEvent) => PubSub.publish(events, event).pipe(Effect.asVoid)
+export class FakeObsServer {
+  snapshot: ObsSnapshot = sampleSnapshot
+  windows: ReadonlyArray<CaptureWindow> = [
+    { name: "[Brave Browser] Stream", id: 101 },
+    { name: "[T3 Code (Beta)] T3 Code (Beta)", id: 102 },
+    { name: "[Ghostty] ~", id: 103 }
+  ]
+  readonly bound = new Map([["Brave Stream Browser", 101], ["T3 Code Window", 102], ["Ghostty Terminal", 103]])
+  failNextCommand: string | null = null
+  running = true
+  private readonly clients = new Set<FakeObsSocket>()
 
-    const command = (apply: () => ObsEvent | null) =>
-      Effect.suspend(() => {
-        const reason = state.failNextCommand
-        if (reason !== null) {
-          state.failNextCommand = null
-          return Effect.fail(new ObsCommandError({ reason }))
+  connect(): Socket.WebSocketLike {
+    const client = new FakeObsSocket(this)
+    this.clients.add(client)
+    return client
+  }
+
+  start() {
+    this.running = true
+  }
+
+  stop() {
+    this.running = false
+    this.snapshot = { ...this.snapshot, streaming: false }
+    for (const client of this.clients) client.dropFromServer()
+    this.clients.clear()
+  }
+
+  reopenWindow(appName: string, newId: number) {
+    this.windows = this.windows.map((w) => w.name.startsWith(`[${appName}`) ? { ...w, id: newId } : w)
+  }
+
+  forget(client: FakeObsSocket) {
+    this.clients.delete(client)
+  }
+
+  respond(request: ObsRequest): {
+    readonly ok: boolean
+    readonly comment?: string
+    readonly data?: unknown
+    readonly event?: { readonly eventType: string; readonly eventData: unknown }
+  } {
+    const { requestType, requestData } = request
+    const failure = this.failNextCommand
+    if (failure !== null && requestType.startsWith("Set")) {
+      this.failNextCommand = null
+      return { ok: false, comment: failure }
+    }
+    switch (requestType) {
+      case "GetSceneList":
+        return {
+          ok: true,
+          data: {
+            currentProgramSceneName: this.snapshot.currentScene,
+            scenes: [...this.snapshot.scenes].reverse()
+          }
         }
-        const event = apply()
-        return event === null ? Effect.void : emit(event)
-      })
+      case "GetInputMute":
+        return {
+          ok: true,
+          data: {
+            inputMuted: requestData.inputName === STREAM_MIC_INPUT ? this.snapshot.micMuted : this.snapshot.desktopMuted
+          }
+        }
+      case "GetStreamStatus":
+        return { ok: true, data: { outputActive: this.snapshot.streaming, outputTimecode: "00:00:00.000" } }
+      case "SetCurrentProgramScene":
+        this.snapshot = { ...this.snapshot, currentScene: requestData.sceneName }
+        return {
+          ok: true,
+          event: { eventType: "CurrentProgramSceneChanged", eventData: { sceneName: requestData.sceneName } }
+        }
+      case "ToggleInputMute": {
+        const isMic = requestData.inputName === STREAM_MIC_INPUT
+        const inputMuted = isMic ? !this.snapshot.micMuted : !this.snapshot.desktopMuted
+        this.snapshot = isMic ? { ...this.snapshot, micMuted: inputMuted } : { ...this.snapshot, desktopMuted: inputMuted }
+        return {
+          ok: true,
+          data: { inputMuted },
+          event: { eventType: "InputMuteStateChanged", eventData: { inputName: requestData.inputName, inputMuted } }
+        }
+      }
+      case "StartStream":
+      case "StopStream": {
+        const outputActive = requestType === "StartStream"
+        this.snapshot = { ...this.snapshot, streaming: outputActive }
+        return { ok: true, event: { eventType: "StreamStateChanged", eventData: { outputActive } } }
+      }
+      case "GetInputSettings":
+        return { ok: true, data: { inputSettings: { window: this.bound.get(requestData.inputName) ?? 0 } } }
+      case "GetInputPropertiesListPropertyItems":
+        return {
+          ok: true,
+          data: {
+            propertyItems: this.windows.map((w) => ({ itemName: w.name, itemValue: w.id, itemEnabled: true }))
+          }
+        }
+      case "SetInputSettings":
+        this.bound.set(requestData.inputName, requestData.inputSettings.window)
+        return { ok: true }
+      default:
+        return { ok: false, comment: `Unknown request ${requestType}` }
+    }
+  }
+}
 
-    const setStreaming = (active: boolean) =>
-      command(() => {
-        state.snapshot = { ...state.snapshot, streaming: active }
-        return ObsEvent.StreamStateChanged({ active })
-      })
+class FakeObsSocket implements Socket.WebSocketLike {
+  readyState = 0
+  private readonly listeners: Record<EventType, Map<Listener, Listener>> = {
+    open: new Map(),
+    message: new Map(),
+    error: new Map(),
+    close: new Map()
+  }
 
-    return ObsClient.of({
-      events: Stream.fromPubSub(events),
-      setScene: (sceneName) =>
-        command(() => {
-          state.snapshot = { ...state.snapshot, currentScene: sceneName }
-          return ObsEvent.ProgramSceneChanged({ sceneName })
-        }),
-      toggleInputMute: (inputName) =>
-        command(() => {
-          const isMic = inputName === STREAM_MIC_INPUT
-          const muted = isMic ? !state.snapshot.micMuted : !state.snapshot.desktopMuted
-          state.snapshot = isMic ? { ...state.snapshot, micMuted: muted } : { ...state.snapshot, desktopMuted: muted }
-          return ObsEvent.InputMuteChanged({ inputName, muted })
-        }),
-      startStream: setStreaming(true),
-      stopStream: setStreaming(false),
-      windowBinding: (inputName) =>
-        Effect.sync(() => ({ boundId: state.bound.get(inputName) ?? 0, windows: state.windows })),
-      bindWindow: (inputName, windowId) =>
-        command(() => {
-          state.bound.set(inputName, windowId)
-          return null
-        })
+  private readonly server: FakeObsServer
+
+  constructor(server: FakeObsServer) {
+    this.server = server
+  }
+
+  addEventListener(type: EventType, listener: Listener, options?: { readonly once?: boolean }) {
+    const wrapped: Listener = options?.once
+      ? (event) => {
+        this.listeners[type].delete(listener)
+        listener(event)
+      }
+      : listener
+    this.listeners[type].set(listener, wrapped)
+    if (type === "open") this.handshake()
+  }
+
+  removeEventListener(type: EventType, listener: Listener) {
+    this.listeners[type].delete(listener)
+  }
+
+  close() {
+    this.readyState = 3
+    this.server.forget(this)
+  }
+
+  send(data: string | Uint8Array<ArrayBuffer>) {
+    const frame = JSON.parse(String(data)) as { op: number; d: any }
+    if (frame.op === 1) {
+      if (frame.d.authentication !== authenticate(PASSWORD, SALT, CHALLENGE)) {
+        this.dropFromServer(4009)
+        return
+      }
+      this.deliver({ op: 2, d: { negotiatedRpcVersion: 1 } })
+    }
+    if (frame.op === 6) {
+      const request = frame.d as ObsRequest
+      const result = this.server.respond(request)
+      this.deliver({
+        op: 7,
+        d: {
+          requestType: request.requestType,
+          requestId: request.requestId,
+          requestStatus: result.ok ? { result: true, code: 100 } : { result: false, code: 600, comment: result.comment },
+          ...(result.data !== undefined && { responseData: result.data })
+        }
+      })
+      if (result.event) this.deliver({ op: 5, d: { ...result.event, eventIntent: 0 } })
+    }
+  }
+
+  dropFromServer(code = 1001) {
+    if (this.readyState === 3) return
+    this.readyState = 3
+    this.emit("close", { type: "close", code })
+  }
+
+  private handshake() {
+    if (this.readyState !== 0) return
+    if (!this.server.running) {
+      this.dropFromServer(1006)
+      return
+    }
+    this.readyState = 1
+    this.emit("open", { type: "open" })
+    this.deliver({
+      op: 0,
+      d: { obsWebSocketVersion: "5.5.0", rpcVersion: 1, authentication: { challenge: CHALLENGE, salt: SALT } }
     })
+  }
+
+  private deliver(frame: unknown) {
+    this.emit("message", { type: "message", data: JSON.stringify(frame) })
+  }
+
+  private emit(type: EventType, event: Socket.WebSocketEvent) {
+    for (const listener of [...this.listeners[type].values()]) listener(event)
+  }
+}
+
+export class FakeObs extends Context.Service<FakeObs, FakeObsServer>()("test/FakeObs") {}
+
+const fakeObsLayers = Layer.effectContext(
+  Effect.sync(() => {
+    const server = new FakeObsServer()
+    return Context.make(FakeObs, server).pipe(
+      Context.add(Socket.WebSocketConstructor, () => server.connect()),
+      Context.add(ObsConnection, { url: "ws://fake-obs", password: PASSWORD })
+    )
   })
 )
 
@@ -136,7 +266,7 @@ const fakeBridgeLayers = Layer.effectContext(
     const state: FakeBridgeState = { opened: [], pinToggles: 0 }
     return Context.make(FakeBridge, {
       state,
-      hostSetsPin: (pinned) => PubSub.publish(pinChanges, pinned).pipe(Effect.asVoid)
+      hostSetsPin: (pinned) => Effect.asVoid(PubSub.publish(pinChanges, pinned))
     }).pipe(
       Context.add(NativeBridge, {
         pinChanges: Stream.fromPubSub(pinChanges),
@@ -152,7 +282,4 @@ const fakeBridgeLayers = Layer.effectContext(
   })
 )
 
-export const FakeHost = Layer.mergeAll(
-  fakeObsClient.pipe(Layer.provideMerge(FakeObs.layer)),
-  fakeBridgeLayers
-)
+export const FakePlatform = Layer.mergeAll(fakeObsLayers, fakeBridgeLayers)
