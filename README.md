@@ -17,10 +17,10 @@ Designed to sit in the corner of a non-streaming display so you can click scenes
 ## Architecture
 
 * `src/components/StreamSwitcher.ts` — `Html.component` with `Schema` props/model, `UiSchema.TaggedEnum` messages, `Command.Service`s, keyed `Subscription`s, and `@effect/ui-kit` `Button`s.
-* `src/services/ObsClient.ts` — Effect `Context.Service` + `Layer` wrapping OBS WebSocket v5 (`PubSub` event stream + scoped finalizer).
-* `src/services/NativeBridge.ts` — Effect `Context.Service` bridging `WKScriptMessageHandler` (`togglePin`, `openApp`).
-* `src/domain/Obs.ts` & `src/domain/Sha256.ts` — domain Schemas, helpers, and pure-TS SHA-256 auth for `file://` `WKWebView`.
-* `src/testing/fakes.ts` — in-memory OBS and native host `Layer`s for Play tests.
+* `src/services/ObsClient.ts` — OBS WebSocket v5 client on Effect's `Socket`: one scoped session per connection (Hello → Identify → Identified), `Deferred`-backed requests with a timeout, Schema-decoded frames and responses, and a reconnect loop. The component provides it; the entry only provides the WebSocket constructor and connection details.
+* `src/services/NativeBridge.ts` — Effect `Context.Service` bridging `WKScriptMessageHandler` (`togglePin`, `openApp`) and the host's pin callback.
+* `src/domain/` — Schemas and pure functions: `Obs.ts` (events, scene metadata, window picking), `ObsProtocol.ts` (wire frames, responses, auth), and `Sha256.ts` (pure-TS SHA-256, since `crypto.subtle` is unavailable to a `file://` `WKWebView`). Imported as `#domain/*`.
+* `src/testing/fakes.ts` — an in-memory OBS server behind a fake `WebSocket`, speaking the real protocol including the auth challenge, and a fake native host. Play tests run the real `ObsClient` against it.
 * `obs/` — `configure_obs.py` (writes the OBS profile, scenes, websocket and multistream config), the Step Away card, and `obsws.py`, a tiny OBS WebSocket client for scripting.
 * `scripts/snap.swift` — renders `ui.html` (or the Step Away card) to a PNG in an offscreen `WKWebView`, no screen-recording permission needed.
 * `main.swift` — ~130-line macOS `AppKit` + `WKWebView` shell.

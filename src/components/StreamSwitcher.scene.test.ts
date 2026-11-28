@@ -29,7 +29,7 @@ describe("StreamSwitcher (HtmlScene)", () => {
       s.expect(Locator.text("_Corner Cam")).toBeAbsent()
       s.click(button(/Brave \+ Cam/))
         .expectExact(SwitchScene)
-        .resolve(SwitchScene, StreamSwitcherMessage.SucceededObsCommand())
+        .resolve(SwitchScene, Component.noop)
     }))
 
   it.effect("disables the mic toggle on Step Away", () =>
@@ -45,6 +45,6 @@ describe("StreamSwitcher (HtmlScene)", () => {
       s.click(button("Go Live"))
         .click(button("Confirm Go Live?"))
         .expectExact(StartStream)
-        .resolve(StartStream, StreamSwitcherMessage.SucceededObsCommand())
+        .resolve(StartStream, Component.noop)
     }))
 })

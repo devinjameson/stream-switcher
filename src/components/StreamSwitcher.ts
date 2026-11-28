@@ -1,10 +1,8 @@
 import { Command, Component, Head, Subscription, UiSchema } from "@effect/ui"
 import { Button } from "@effect/ui-kit"
 import { Html } from "@effect/ui/html"
-import { Effect, Layer, Schema, Stream } from "effect"
 import {
   DESKTOP_AUDIO_INPUT,
-  type ObsCommandError,
   ObsEvent,
   ObsScene,
   ObsSnapshot,
@@ -14,7 +12,8 @@ import {
   formatStreamClock,
   isAwayScene,
   pickReplacementWindow
-} from "../domain/Obs.ts"
+} from "#domain/Obs"
+import { Effect, Layer, Schema, Stream } from "effect"
 import { NativeBridge } from "../services/NativeBridge.ts"
 import { ObsClient } from "../services/ObsClient.ts"
 
@@ -55,140 +54,121 @@ export const StreamSwitcherMessage = UiSchema.TaggedEnum({
   ClickedDesktopAudioToggle: {},
   ClickedStreamToggle: {},
   ClickedPinToggle: {},
-  ClickedOpenApp: { path: Schema.String },
-  CheckedWindows: { reboundInputs: Schema.Array(Schema.String) },
-  SucceededObsCommand: {},
-  FailedObsCommand: { reason: Schema.String }
+  ClickedLaunchObs: {},
+  ClickedOpenObs: {},
+  ClickedOpenChat: {},
+  ClickedOpenBrave: {},
+  CompletedRebindWindows: { reboundInputs: Schema.Array(Schema.String) },
+  FailedSwitchScene: { reason: Schema.String },
+  FailedToggleInputMute: { reason: Schema.String },
+  FailedStartStream: { reason: Schema.String },
+  FailedStopStream: { reason: Schema.String }
 })
 export type StreamSwitcherMessage = typeof StreamSwitcherMessage.Type
 
-const reportObsResult = <R>(effect: Effect.Effect<void, ObsCommandError, R>) =>
-  effect.pipe(
-    Effect.match({
-      onSuccess: () => StreamSwitcherMessage.SucceededObsCommand(),
-      onFailure: (err) => StreamSwitcherMessage.FailedObsCommand({ reason: err.reason })
-    })
-  )
+const SilentOrMessage = Schema.Union([StreamSwitcherMessage, Component.Noop])
 
 export class SwitchScene extends Command.Service<SwitchScene>()(
   "switcher/SwitchScene",
-  {
-    args: { sceneName: Schema.String },
-    success: StreamSwitcherMessage,
-    mode: "switch"
-  }
+  { args: { sceneName: Schema.String }, success: SilentOrMessage, mode: "switch" }
 ) {
   static readonly layer = this.toLayer(
-    Effect.gen(function*() {
-      const obs = yield* ObsClient
-      return ({ sceneName }) => reportObsResult(obs.setScene(sceneName))
-    })
+    ObsClient.useSync((obs) => ({ sceneName }) =>
+      obs.setScene(sceneName).pipe(
+        Effect.match({
+          onSuccess: () => Component.noop,
+          onFailure: ({ reason }) => StreamSwitcherMessage.FailedSwitchScene({ reason })
+        })
+      )
+    )
   )
 }
 
 export class ToggleInputMute extends Command.Service<ToggleInputMute>()(
   "switcher/ToggleInputMute",
-  {
-    args: { inputName: Schema.String },
-    success: StreamSwitcherMessage,
-    mode: "queue"
-  }
+  { args: { inputName: Schema.String }, success: SilentOrMessage, mode: "queue" }
 ) {
   static readonly layer = this.toLayer(
-    Effect.gen(function*() {
-      const obs = yield* ObsClient
-      return ({ inputName }) => reportObsResult(obs.toggleInputMute(inputName))
-    })
+    ObsClient.useSync((obs) => ({ inputName }) =>
+      obs.toggleInputMute(inputName).pipe(
+        Effect.match({
+          onSuccess: () => Component.noop,
+          onFailure: ({ reason }) => StreamSwitcherMessage.FailedToggleInputMute({ reason })
+        })
+      )
+    )
   )
 }
 
 export class StartStream extends Command.Service<StartStream>()(
   "switcher/StartStream",
-  {
-    args: {},
-    success: StreamSwitcherMessage,
-    mode: "queue"
-  }
+  { args: {}, success: SilentOrMessage, mode: "queue" }
 ) {
   static readonly layer = this.toLayer(
-    Effect.gen(function*() {
-      const obs = yield* ObsClient
-      return () => reportObsResult(obs.startStream)
-    })
+    ObsClient.useSync((obs) => () =>
+      obs.startStream.pipe(
+        Effect.match({
+          onSuccess: () => Component.noop,
+          onFailure: ({ reason }) => StreamSwitcherMessage.FailedStartStream({ reason })
+        })
+      )
+    )
   )
 }
 
 export class StopStream extends Command.Service<StopStream>()(
   "switcher/StopStream",
-  {
-    args: {},
-    success: StreamSwitcherMessage,
-    mode: "queue"
-  }
+  { args: {}, success: SilentOrMessage, mode: "queue" }
 ) {
   static readonly layer = this.toLayer(
-    Effect.gen(function*() {
-      const obs = yield* ObsClient
-      return () => reportObsResult(obs.stopStream)
-    })
+    ObsClient.useSync((obs) => () =>
+      obs.stopStream.pipe(
+        Effect.match({
+          onSuccess: () => Component.noop,
+          onFailure: ({ reason }) => StreamSwitcherMessage.FailedStopStream({ reason })
+        })
+      )
+    )
   )
 }
 
 export class RebindWindows extends Command.Service<RebindWindows>()(
   "switcher/RebindWindows",
-  {
-    args: {},
-    success: StreamSwitcherMessage,
-    mode: "switch"
-  }
+  { args: {}, success: StreamSwitcherMessage, mode: "switch" }
 ) {
   static readonly layer = this.toLayer(
-    Effect.gen(function*() {
-      const obs = yield* ObsClient
-      return () =>
-        Effect.forEach(WINDOW_CAPTURE_SOURCES, (source) =>
-          obs.windowBinding(source.inputName).pipe(
-            Effect.flatMap((binding) => {
-              const windowId = pickReplacementWindow(binding, source.appName)
-              return windowId === null
-                ? Effect.succeed([])
-                : obs.bindWindow(source.inputName, windowId).pipe(Effect.as([source.inputName]))
-            }),
-            Effect.orElseSucceed((): ReadonlyArray<string> => [])
-          )).pipe(
-            Effect.map((rebound) => StreamSwitcherMessage.CheckedWindows({ reboundInputs: rebound.flat() }))
-          )
-    })
+    ObsClient.useSync((obs) => () =>
+      Effect.forEach(WINDOW_CAPTURE_SOURCES, ({ inputName, appName }) =>
+        obs.windowBinding(inputName).pipe(
+          Effect.flatMap((binding) => {
+            const windowId = pickReplacementWindow(binding, appName)
+            return windowId === null
+              ? Effect.succeed([])
+              : Effect.as(obs.bindWindow(inputName, windowId), [inputName])
+          }),
+          Effect.orElseSucceed((): ReadonlyArray<string> => [])
+        )).pipe(
+          Effect.map((rebound) => StreamSwitcherMessage.CompletedRebindWindows({ reboundInputs: rebound.flat() }))
+        )
+    )
   )
 }
 
 export class TogglePin extends Command.Service<TogglePin>()(
   "switcher/TogglePin",
-  {
-    args: {},
-    success: Component.Noop
-  }
+  { args: {}, success: Component.Noop }
 ) {
   static readonly layer = this.toLayer(
-    Effect.gen(function*() {
-      const bridge = yield* NativeBridge
-      return () => bridge.togglePin.pipe(Effect.as(Component.noop))
-    })
+    NativeBridge.useSync((bridge) => () => Effect.as(bridge.togglePin, Component.noop))
   )
 }
 
 export class OpenApp extends Command.Service<OpenApp>()(
   "switcher/OpenApp",
-  {
-    args: { path: Schema.String },
-    success: Component.Noop
-  }
+  { args: { path: Schema.String }, success: Component.Noop }
 ) {
   static readonly layer = this.toLayer(
-    Effect.gen(function*() {
-      const bridge = yield* NativeBridge
-      return ({ path }) => bridge.openApp(path).pipe(Effect.as(Component.noop))
-    })
+    NativeBridge.useSync((bridge) => ({ path }) => Effect.as(bridge.openApp(path), Component.noop))
   )
 }
 
@@ -202,7 +182,11 @@ const obsEventToMessage = (event: ObsEvent): StreamSwitcherMessage =>
     StreamStateChanged: ({ active }) => StreamSwitcherMessage.ChangedStreamState({ active })
   })
 
-const OBS_APP = "/Applications/OBS.app"
+const APP_PATHS = {
+  obs: "/Applications/OBS.app",
+  chat: "/Applications/Social Stream.app",
+  brave: "/Applications/Brave Browser.app"
+} as const
 
 const StreamSwitcherDef = Html.component({
   name: "StreamSwitcher",
@@ -256,7 +240,7 @@ const streamSwitcherView = StreamSwitcherDef.view((h, model) => {
         h.span.class("eyebrow").children("Offline"),
         h.h2("OBS Studio isn’t running"),
         h.p("Open OBS and the scene list lights up on its own."),
-        Button(h, { onPress: StreamSwitcherMessage.ClickedOpenApp({ path: OBS_APP }) })
+        Button(h, { onPress: StreamSwitcherMessage.ClickedLaunchObs() })
           .class("btn", "btn-primary")
           .children("Launch OBS Studio")
       )
@@ -307,13 +291,13 @@ const streamSwitcherView = StreamSwitcherDef.view((h, model) => {
       ),
     h.div.class("footer").children(
       h.div.class("links").children(
-        Button(h, { onPress: StreamSwitcherMessage.ClickedOpenApp({ path: OBS_APP }) })
+        Button(h, { onPress: StreamSwitcherMessage.ClickedOpenObs() })
           .class("link")
           .children("Open OBS"),
-        Button(h, { onPress: StreamSwitcherMessage.ClickedOpenApp({ path: "/Applications/Social Stream.app" }) })
+        Button(h, { onPress: StreamSwitcherMessage.ClickedOpenChat() })
           .class("link")
           .children("Open Chat"),
-        Button(h, { onPress: StreamSwitcherMessage.ClickedOpenApp({ path: "/Applications/Brave Browser.app" }) })
+        Button(h, { onPress: StreamSwitcherMessage.ClickedOpenBrave() })
           .class("link")
           .children("Open Brave")
       ),
@@ -395,32 +379,29 @@ export const StreamSwitcherNoDeps = StreamSwitcherDef.make({
           $.model.streaming ? StopStream.make() : StartStream.make()
         ),
     ClickedPinToggle: ($) => $.evolve({ pinned: (pinned) => !pinned }).run(TogglePin.make()),
-    ClickedOpenApp: ($, { path }) => $.run(OpenApp.make({ path })),
-    CheckedWindows: ($, { reboundInputs }) =>
+    ClickedLaunchObs: ($) => $.run(OpenApp.make({ path: APP_PATHS.obs })),
+    ClickedOpenObs: ($) => $.run(OpenApp.make({ path: APP_PATHS.obs })),
+    ClickedOpenChat: ($) => $.run(OpenApp.make({ path: APP_PATHS.chat })),
+    ClickedOpenBrave: ($) => $.run(OpenApp.make({ path: APP_PATHS.brave })),
+    CompletedRebindWindows: ($, { reboundInputs }) =>
       reboundInputs.length === 0
         ? $.model
         : $.evolve({ notice: `Relinked ${reboundInputs.join(", ")} to its open window` }),
-    SucceededObsCommand: ($) => $.evolve({ error: null }),
-    FailedObsCommand: ($, { reason }) => $.evolve({ error: reason })
+    FailedSwitchScene: ($, { reason }) => $.evolve({ error: reason }),
+    FailedToggleInputMute: ($, { reason }) => $.evolve({ error: reason }),
+    FailedStartStream: ($, { reason }) => $.evolve({ error: reason }),
+    FailedStopStream: ($, { reason }) => $.evolve({ error: reason })
   },
   subscriptions: ({ model }) => [
     Subscription.make(
       "obs-events",
-      Stream.unwrap(
-        Effect.gen(function*() {
-          const obs = yield* ObsClient
-          return obs.events
-        })
-      ).pipe(Stream.map(obsEventToMessage))
+      Stream.unwrap(ObsClient.useSync((obs) => obs.events)).pipe(Stream.map(obsEventToMessage))
     ),
     Subscription.make(
       "pin-changes",
-      Stream.unwrap(
-        Effect.gen(function*() {
-          const bridge = yield* NativeBridge
-          return bridge.pinChanges
-        })
-      ).pipe(Stream.map((pinned) => StreamSwitcherMessage.ChangedPinState({ pinned })))
+      Stream.unwrap(NativeBridge.useSync((bridge) => bridge.pinChanges)).pipe(
+        Stream.map((pinned) => StreamSwitcherMessage.ChangedPinState({ pinned }))
+      )
     ),
     model.connected &&
       Subscription.make(
@@ -462,6 +443,6 @@ export const StreamSwitcher = StreamSwitcherNoDeps.pipe(
       RebindWindows.layer,
       TogglePin.layer,
       OpenApp.layer
-    )
+    ).pipe(Layer.provideMerge(ObsClient.layer))
   )
 )

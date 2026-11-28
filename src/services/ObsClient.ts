@@ -1,32 +1,44 @@
-import { Context, Effect, Layer, PubSub, Stream } from "effect"
+import { Context, Deferred, Effect, HashMap, Layer, Option, PubSub, Ref, Schema, type Scope, Stream } from "effect"
+import { Socket } from "effect/socket"
 import {
   type CaptureWindow,
   DESKTOP_AUDIO_INPUT,
   ObsCommandError,
   ObsEvent,
-  type ObsScene,
   STREAM_MIC_INPUT,
   type WindowBinding
-} from "../domain/Obs.ts"
-import { sha256Base64 } from "../domain/Sha256.ts"
+} from "#domain/Obs"
+import {
+  authenticate,
+  decodeEvent,
+  decodeFrame,
+  EmptyResponse,
+  EVENT_SUBSCRIPTIONS,
+  InputMuteResponse,
+  InputSettingsResponse,
+  isResyncEvent,
+  type ObsFrame,
+  parseTimecode,
+  PropertyItemsResponse,
+  RPC_VERSION,
+  SceneListResponse,
+  StreamStatusResponse
+} from "#domain/ObsProtocol"
 
-export interface ObsConnectionConfig {
-  readonly port: number
+export class ObsConnection extends Context.Service<ObsConnection, {
+  readonly url: string
   readonly password: string
+}>()("app/ObsConnection") {}
+
+interface Session {
+  readonly send: (frame: unknown) => Effect.Effect<void, ObsCommandError>
+  readonly pending: Ref.Ref<HashMap.HashMap<string, Deferred.Deferred<unknown, ObsCommandError>>>
 }
 
-interface PendingRpc {
-  readonly resolve: (data: Record<string, unknown>) => void
-  readonly reject: (reason: string) => void
-}
+const REQUEST_TIMEOUT = "10 seconds"
+const RECONNECT_DELAY = "1800 millis"
 
-const parseTimecodeToSeconds = (timecode: unknown): number => {
-  if (typeof timecode !== "string") return 0
-  const base = timecode.split(".")[0] ?? ""
-  const parts = base.split(":").map((part) => Number.parseInt(part, 10))
-  if (parts.length !== 3 || parts.some((n) => Number.isNaN(n))) return 0
-  return (parts[0] ?? 0) * 3600 + (parts[1] ?? 0) * 60 + (parts[2] ?? 0)
-}
+const textDecoder = new TextDecoder()
 
 export class ObsClient extends Context.Service<ObsClient, {
   readonly events: Stream.Stream<ObsEvent>
@@ -37,228 +49,176 @@ export class ObsClient extends Context.Service<ObsClient, {
   windowBinding(inputName: string): Effect.Effect<WindowBinding, ObsCommandError>
   bindWindow(inputName: string, windowId: number): Effect.Effect<void, ObsCommandError>
 }>()("app/ObsClient") {
-  static readonly layerWebSocket = (config: ObsConnectionConfig) =>
-    Layer.effect(
-      ObsClient,
-      Effect.gen(function*() {
-        const pubsub = yield* PubSub.dropping<ObsEvent>({ capacity: 128 })
+  static readonly layer = Layer.effect(
+    ObsClient,
+    Effect.gen(function*() {
+      const { url, password } = yield* ObsConnection
+      const socket = yield* Socket.makeWebSocket(url)
+      const events = yield* PubSub.unbounded<ObsEvent>()
+      const session = yield* Ref.make(Option.none<Session>())
+      const nextRequestId = yield* Ref.make(0)
 
-        let ws: WebSocket | null = null
-        let reqSeq = 1
-        let reconnectTimer: ReturnType<typeof setTimeout> | null = null
-        let closed = false
-        const pending = new Map<string, PendingRpc>()
+      const emit = (event: ObsEvent) => PubSub.publish(events, event)
 
-        const emit = (event: ObsEvent) => {
-          PubSub.publishUnsafe(pubsub, event)
-        }
-
-        const rejectAllPending = (reason: string) => {
-          for (const entry of pending.values()) {
-            entry.reject(reason)
+      const request = <A>(
+        requestType: string,
+        requestData: Record<string, unknown>,
+        response: Schema.Decoder<A>
+      ): Effect.Effect<A, ObsCommandError> =>
+        Effect.gen(function*() {
+          const current = yield* Ref.get(session)
+          if (Option.isNone(current)) {
+            return yield* new ObsCommandError({ reason: "OBS WebSocket is not connected" })
           }
-          pending.clear()
-        }
+          const { send, pending } = current.value
+          const requestId = `r${yield* Ref.getAndUpdate(nextRequestId, (n) => n + 1)}`
+          const reply = yield* Deferred.make<unknown, ObsCommandError>()
+          yield* Ref.update(pending, HashMap.set(requestId, reply))
+          yield* send({ op: 6, d: { requestType, requestId, requestData } })
+          const data = yield* Deferred.await(reply).pipe(
+            Effect.timeoutOrElse({
+              duration: REQUEST_TIMEOUT,
+              orElse: () => Effect.fail(new ObsCommandError({ reason: `OBS did not answer ${requestType}` }))
+            }),
+            Effect.ensuring(Ref.update(pending, HashMap.remove(requestId)))
+          )
+          return yield* Schema.decodeUnknownEffect(response)(data).pipe(
+            Effect.mapError(() => new ObsCommandError({ reason: `OBS sent an unexpected ${requestType} response` }))
+          )
+        })
 
-        const callRaw = (
-          requestType: string,
-          requestData: Record<string, unknown> = {}
-        ): Promise<Record<string, unknown>> => {
-          if (!ws || ws.readyState !== WebSocket.OPEN) {
-            return Promise.reject("OBS WebSocket is not connected")
+      const syncSnapshot = Effect.gen(function*() {
+        const { sceneList, micMuted, desktopMuted, status } = yield* Effect.all({
+          sceneList: request("GetSceneList", {}, SceneListResponse),
+          micMuted: request("GetInputMute", { inputName: STREAM_MIC_INPUT }, InputMuteResponse).pipe(
+            Effect.map((r) => r.inputMuted),
+            Effect.orElseSucceed(() => false)
+          ),
+          desktopMuted: request("GetInputMute", { inputName: DESKTOP_AUDIO_INPUT }, InputMuteResponse).pipe(
+            Effect.map((r) => r.inputMuted),
+            Effect.orElseSucceed(() => true)
+          ),
+          status: request("GetStreamStatus", {}, StreamStatusResponse).pipe(
+            Effect.orElseSucceed(() => ({ outputActive: false, outputTimecode: "00:00:00.000" }))
+          )
+        }, { concurrency: "unbounded" })
+        yield* emit(ObsEvent.Synced({
+          snapshot: {
+            scenes: [...sceneList.scenes].reverse(),
+            currentScene: sceneList.currentProgramSceneName,
+            micMuted,
+            desktopMuted,
+            streaming: status.outputActive,
+            streamSeconds: parseTimecode(status.outputTimecode)
           }
-          const requestId = `r${reqSeq++}`
-          return new Promise((resolve, reject) => {
-            pending.set(requestId, { resolve, reject })
-            ws!.send(
-              JSON.stringify({
-                op: 6,
-                d: { requestType, requestId, requestData }
-              })
-            )
-          })
-        }
+        }))
+      }).pipe(Effect.catchCause((cause) => Effect.logWarning("Could not read OBS state", cause)))
 
-        const syncSnapshot = async () => {
-          try {
-            const [sceneList, micMute, deskMute, streamStatus] = await Promise.all([
-              callRaw("GetSceneList").catch((): Record<string, unknown> => ({})),
-              callRaw("GetInputMute", { inputName: STREAM_MIC_INPUT }).catch((): Record<string, unknown> => ({ inputMuted: false })),
-              callRaw("GetInputMute", { inputName: DESKTOP_AUDIO_INPUT }).catch((): Record<string, unknown> => ({ inputMuted: true })),
-              callRaw("GetStreamStatus").catch((): Record<string, unknown> => ({ outputActive: false, outputTimecode: "00:00:00.000" }))
-            ])
-
-            const rawScenes: ReadonlyArray<unknown> = Array.isArray(sceneList.scenes) ? sceneList.scenes : []
-            const scenes: Array<ObsScene> = rawScenes
-              .filter((s: unknown): s is { sceneName: string } =>
-                typeof s === "object" && s !== null && typeof (s as { sceneName?: unknown }).sceneName === "string"
-              )
-              .map((s) => ({ sceneName: s.sceneName }))
-              .reverse()
-
-            const currentScene =
-              typeof sceneList.currentProgramSceneName === "string"
-                ? sceneList.currentProgramSceneName
-                : ""
-
-            emit(
-              ObsEvent.Synced({
-                snapshot: {
-                  scenes,
-                  currentScene,
-                  micMuted: Boolean(micMute.inputMuted),
-                  desktopMuted: Boolean(deskMute.inputMuted),
-                  streaming: Boolean(streamStatus.outputActive),
-                  streamSeconds: parseTimecodeToSeconds(streamStatus.outputTimecode)
-                }
-              })
-            )
-          } catch {
-            // Snapshot sync is best-effort; individual events will keep state up to date.
-          }
-        }
-
-        const scheduleReconnect = () => {
-          if (closed || reconnectTimer !== null) return
-          reconnectTimer = setTimeout(() => {
-            reconnectTimer = null
-            connect()
-          }, 1800)
-        }
-
-        const connect = () => {
-          if (closed) return
-          try {
-            ws = new WebSocket(`ws://127.0.0.1:${config.port}`)
-          } catch {
-            scheduleReconnect()
-            return
-          }
-
-          ws.onmessage = (ev) => {
-            try {
-              const msg = JSON.parse(String(ev.data)) as { op?: number; d?: Record<string, unknown> }
-              const d = msg.d ?? {}
-
-              if (msg.op === 0) {
-                const auth = d.authentication as { challenge?: string; salt?: string } | undefined
-                let authentication: string | undefined = undefined
-                if (auth?.challenge && auth.salt && config.password) {
-                  const secret = sha256Base64(config.password + auth.salt)
-                  authentication = sha256Base64(secret + auth.challenge)
-                }
-                ws?.send(
-                  JSON.stringify({
-                    op: 1,
-                    d: { rpcVersion: 1, authentication, eventSubscriptions: 127 }
-                  })
-                )
-              } else if (msg.op === 2) {
-                emit(ObsEvent.Connected())
-                void syncSnapshot()
-              } else if (msg.op === 5) {
-                const eventType = String(d.eventType ?? "")
-                const eventData = (d.eventData ?? {}) as Record<string, unknown>
-                if (eventType === "CurrentProgramSceneChanged" && typeof eventData.sceneName === "string") {
-                  emit(ObsEvent.ProgramSceneChanged({ sceneName: eventData.sceneName }))
-                } else if (eventType === "SceneListChanged" || eventType === "CurrentSceneCollectionChanged") {
-                  void syncSnapshot()
-                } else if (
-                  eventType === "InputMuteStateChanged" &&
-                  typeof eventData.inputName === "string" &&
-                  typeof eventData.inputMuted === "boolean"
-                ) {
-                  emit(
-                    ObsEvent.InputMuteChanged({
-                      inputName: eventData.inputName,
-                      muted: eventData.inputMuted
-                    })
-                  )
-                } else if (eventType === "StreamStateChanged" && typeof eventData.outputActive === "boolean") {
-                  emit(ObsEvent.StreamStateChanged({ active: eventData.outputActive }))
-                }
-              } else if (msg.op === 7) {
-                const requestId = String(d.requestId ?? "")
-                const entry = pending.get(requestId)
-                if (entry) {
-                  pending.delete(requestId)
-                  const status = d.requestStatus as { result?: boolean; comment?: string; code?: number } | undefined
-                  if (status?.result) {
-                    entry.resolve((d.responseData ?? {}) as Record<string, unknown>)
-                  } else {
-                    entry.reject(status?.comment ?? `OBS request failed (${status?.code ?? "unknown"})`)
-                  }
-                }
-              }
-            } catch {
-              // Ignore malformed frames
-            }
-          }
-
-          ws.onclose = () => {
-            rejectAllPending("OBS disconnected")
-            emit(ObsEvent.Disconnected())
-            scheduleReconnect()
-          }
-
-          ws.onerror = () => {
-            // Browser fires onclose immediately after onerror
-          }
-        }
-
-        connect()
+      const runSession = Effect.gen(function*() {
+        const reader = yield* socket.reader
+        const { write } = yield* socket.writer
+        const pending = yield* Ref.make(HashMap.empty<string, Deferred.Deferred<unknown, ObsCommandError>>())
+        const send = (frame: unknown) =>
+          write(JSON.stringify(frame)).pipe(
+            Effect.mapError(() => new ObsCommandError({ reason: "OBS connection lost" }))
+          )
 
         yield* Effect.addFinalizer(() =>
-          Effect.sync(() => {
-            closed = true
-            if (reconnectTimer !== null) {
-              clearTimeout(reconnectTimer)
-              reconnectTimer = null
-            }
-            rejectAllPending("Client closed")
-            ws?.close()
-            ws = null
+          Effect.gen(function*() {
+            const wasIdentified = Option.isSome(yield* Ref.getAndSet(session, Option.none()))
+            const replies = HashMap.values(yield* Ref.getAndSet(pending, HashMap.empty()))
+            yield* Effect.forEach(replies, (reply) =>
+              Deferred.fail(reply, new ObsCommandError({ reason: "OBS disconnected" })))
+            if (wasIdentified) yield* emit(ObsEvent.Disconnected())
           })
         )
 
-        const call = (requestType: string, requestData: Record<string, unknown> = {}) =>
-          Effect.tryPromise({
-            try: () => callRaw(requestType, requestData),
-            catch: (err) =>
-              new ObsCommandError({
-                reason: typeof err === "string" ? err : err instanceof Error ? err.message : "OBS command failed"
+        const handle = (frame: ObsFrame): Effect.Effect<void, ObsCommandError, Scope.Scope> => {
+          switch (frame.op) {
+            case 0: {
+              const auth = frame.d.authentication
+              return send({
+                op: 1,
+                d: {
+                  rpcVersion: RPC_VERSION,
+                  eventSubscriptions: EVENT_SUBSCRIPTIONS,
+                  ...(auth && { authentication: authenticate(password, auth.salt, auth.challenge) })
+                }
               })
-          })
+            }
+            case 2:
+              return Ref.set(session, Option.some({ send, pending })).pipe(
+                Effect.andThen(emit(ObsEvent.Connected())),
+                Effect.andThen(Effect.forkScoped(syncSnapshot)),
+                Effect.asVoid
+              )
+            case 5:
+              return isResyncEvent(frame.d.eventType)
+                ? Effect.asVoid(Effect.forkScoped(syncSnapshot))
+                : Option.match(decodeEvent(frame.d.eventType, frame.d.eventData), {
+                  onNone: () => Effect.void,
+                  onSome: (event) => Effect.asVoid(emit(event))
+                })
+            case 7:
+              return Effect.gen(function*() {
+                const { requestId, requestStatus, responseData } = frame.d
+                const reply = HashMap.get(yield* Ref.get(pending), requestId)
+                if (Option.isNone(reply)) return
+                yield* requestStatus.result
+                  ? Deferred.succeed(reply.value, responseData ?? {})
+                  : Deferred.fail(
+                    reply.value,
+                    new ObsCommandError({
+                      reason: requestStatus.comment ?? `OBS request failed (${requestStatus.code})`
+                    })
+                  )
+              })
+          }
+        }
 
-        const callVoid = (requestType: string, requestData: Record<string, unknown> = {}) =>
-          call(requestType, requestData).pipe(Effect.asVoid)
+        return yield* reader.pull.pipe(
+          Effect.flatMap((chunks) =>
+            Effect.forEach(chunks, (chunk) =>
+              Option.match(decodeFrame(typeof chunk === "string" ? chunk : textDecoder.decode(chunk)), {
+                onNone: () => Effect.void,
+                onSome: handle
+              }), { discard: true })
+          ),
+          Effect.forever
+        )
+      }).pipe(Effect.scoped)
 
-        const windowBinding = (inputName: string) =>
-          Effect.gen(function*() {
-            const settings = yield* call("GetInputSettings", { inputName })
-            const list = yield* call("GetInputPropertiesListPropertyItems", { inputName, propertyName: "window" })
-            const inputSettings = (settings.inputSettings ?? {}) as Record<string, unknown>
-            const items: ReadonlyArray<unknown> = Array.isArray(list.propertyItems) ? list.propertyItems : []
-            const windows: Array<CaptureWindow> = items.flatMap((item) => {
-              const { itemName, itemValue } = (item ?? {}) as { itemName?: unknown; itemValue?: unknown }
-              return typeof itemName === "string" && typeof itemValue === "number"
-                ? [{ name: itemName, id: itemValue }]
-                : []
-            })
-            const boundId = typeof inputSettings.window === "number" ? inputSettings.window : 0
-            return { boundId, windows } satisfies WindowBinding
-          })
+      yield* runSession.pipe(
+        Effect.ignore,
+        Effect.andThen(Effect.sleep(RECONNECT_DELAY)),
+        Effect.forever,
+        Effect.forkScoped
+      )
 
-        return ObsClient.of({
-          events: Stream.fromPubSub(pubsub),
-          setScene: (sceneName) => callVoid("SetCurrentProgramScene", { sceneName }),
-          toggleInputMute: (inputName) => callVoid("ToggleInputMute", { inputName }),
-          startStream: callVoid("StartStream"),
-          stopStream: callVoid("StopStream"),
-          windowBinding,
-          bindWindow: (inputName, windowId) =>
-            callVoid("SetInputSettings", { inputName, inputSettings: { window: windowId }, overlay: true })
-        })
+      const command = (requestType: string, requestData: Record<string, unknown> = {}) =>
+        Effect.asVoid(request(requestType, requestData, EmptyResponse))
+
+      return ObsClient.of({
+        events: Stream.fromPubSub(events),
+        setScene: (sceneName) => command("SetCurrentProgramScene", { sceneName }),
+        toggleInputMute: (inputName) => command("ToggleInputMute", { inputName }),
+        startStream: command("StartStream"),
+        stopStream: command("StopStream"),
+        windowBinding: (inputName) =>
+          Effect.all({
+            settings: request("GetInputSettings", { inputName }, InputSettingsResponse),
+            list: request("GetInputPropertiesListPropertyItems", { inputName, propertyName: "window" }, PropertyItemsResponse)
+          }).pipe(
+            Effect.map(({ settings, list }): WindowBinding => ({
+              boundId: settings.inputSettings.window ?? 0,
+              windows: list.propertyItems.flatMap((item): Array<CaptureWindow> =>
+                typeof item.itemValue === "number" ? [{ name: item.itemName, id: item.itemValue }] : []
+              )
+            }))
+          ),
+        bindWindow: (inputName, windowId) =>
+          command("SetInputSettings", { inputName, inputSettings: { window: windowId }, overlay: true })
       })
-    )
+    })
+  )
 }

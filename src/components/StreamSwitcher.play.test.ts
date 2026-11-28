@@ -13,35 +13,48 @@ const clock = HtmlLocator.role("timer")
 const alert = HtmlLocator.role("alert")
 const notice = HtmlLocator.role("status")
 
+const mount = HtmlPlay.make(StreamSwitcher, { initialPinned: false })
+
 const connected = Effect.gen(function*() {
-  const play = yield* HtmlPlay.make(StreamSwitcher, { initialPinned: false })
-  yield* (yield* FakeObs).connect
+  const play = yield* mount
   yield* play.expect(scene(/Camera Only/)).toExist()
   return play
 })
 
 it.layer(Layer.mergeAll(TestHost.layer(), FakeHost), { buildPerTest: true })("StreamSwitcher", (it) => {
-  it.effect("offers to launch OBS until it connects", () =>
+  it.effect("authenticates with OBS and syncs its scenes on launch", () =>
     Effect.gen(function*() {
-      const play = yield* HtmlPlay.make(StreamSwitcher, { initialPinned: false })
+      const play = yield* connected
+      yield* play.expect(Locator.text("OBS connected")).toExist()
+      yield* play.expect(onAir(/Camera Only/)).toExist()
+      yield* play.expect(Locator.text("_Corner Cam")).toBeAbsent()
+      assert.deepStrictEqual(
+        play.root.model()?.scenes.map((s) => s.sceneName),
+        ["1 - Camera Only", "2 - Brave + Cam", "4 - Terminal + Cam", "5 - Step Away (Muted)", "_Corner Cam"]
+      )
+    }))
+
+  it.effect("offers to launch OBS and connects once it starts", () =>
+    Effect.gen(function*() {
+      const obs = yield* FakeObs
+      obs.stop()
+      const play = yield* mount
       const bridge = yield* FakeBridge
       yield* play.click(button("Launch OBS Studio"))
       assert.deepStrictEqual(bridge.state.opened, ["/Applications/OBS.app"])
 
-      yield* (yield* FakeObs).connect
+      obs.start()
+      yield* TestClock.adjust("1800 millis")
       yield* play.expect(button("Launch OBS Studio")).toBeAbsent()
       yield* play.expect(Locator.text("OBS connected")).toExist()
     }))
 
-  it.effect("lists OBS scenes without helper scenes and switches the program scene", () =>
+  it.effect("switches the program scene", () =>
     Effect.gen(function*() {
       const play = yield* connected
       const obs = yield* FakeObs
-      yield* play.expect(onAir(/Camera Only/)).toExist()
-      yield* play.expect(Locator.text("_Corner Cam")).toBeAbsent()
-
       yield* play.click(scene(/Brave \+ Cam/))
-      assert.strictEqual(obs.state.snapshot.currentScene, "2 - Brave + Cam")
+      assert.strictEqual(obs.snapshot.currentScene, "2 - Brave + Cam")
       yield* play.expect(onAir(/Brave \+ Cam/)).toExist()
       yield* play.expect(onAir(/Camera Only/)).toBeAbsent()
     }))
@@ -57,7 +70,7 @@ it.layer(Layer.mergeAll(TestHost.layer(), FakeHost), { buildPerTest: true })("St
       yield* play.click(scene(/Camera Only/))
       yield* play.click(button(/Mic live/))
       yield* play.expect(button(/Mic muted/)).toExist()
-      assert.isTrue(obs.state.snapshot.micMuted)
+      assert.isTrue(obs.snapshot.micMuted)
     }))
 
   it.effect("toggles app audio through OBS", () =>
@@ -65,7 +78,7 @@ it.layer(Layer.mergeAll(TestHost.layer(), FakeHost), { buildPerTest: true })("St
       const play = yield* connected
       yield* play.click(button(/App audio off/))
       yield* play.expect(button(/App audio on/)).toExist()
-      assert.isFalse((yield* FakeObs).state.snapshot.desktopMuted)
+      assert.isFalse((yield* FakeObs).snapshot.desktopMuted)
     }))
 
   it.effect("drops an unconfirmed Go Live after 3.5 seconds", () =>
@@ -76,7 +89,7 @@ it.layer(Layer.mergeAll(TestHost.layer(), FakeHost), { buildPerTest: true })("St
       yield* play.expect(button("Confirm Go Live?")).toExist()
       yield* TestClock.adjust("1 millis")
       yield* play.expect(button("Go Live")).toExist()
-      assert.isFalse((yield* FakeObs).state.snapshot.streaming)
+      assert.isFalse((yield* FakeObs).snapshot.streaming)
     }))
 
   it.effect("goes live on a confirmed click, counts the stream clock, and ends on a confirmed click", () =>
@@ -86,7 +99,7 @@ it.layer(Layer.mergeAll(TestHost.layer(), FakeHost), { buildPerTest: true })("St
 
       yield* play.click(button("Go Live"))
       yield* play.click(button("Confirm Go Live?"))
-      assert.isTrue(obs.state.snapshot.streaming)
+      assert.isTrue(obs.snapshot.streaming)
       yield* play.expect(clock).toHaveText("00:00:00")
 
       yield* TestClock.adjust("3 seconds")
@@ -94,23 +107,24 @@ it.layer(Layer.mergeAll(TestHost.layer(), FakeHost), { buildPerTest: true })("St
 
       yield* play.click(button("End Stream"))
       yield* play.click(button("Confirm End?"))
-      assert.isFalse(obs.state.snapshot.streaming)
+      assert.isFalse(obs.snapshot.streaming)
       yield* play.expect(button("Go Live")).toExist()
       yield* play.expect(clock).toHaveText("00:00:00")
     }))
 
-  it.effect("shows an OBS failure and clears it on the next success", () =>
+  it.effect("shows an OBS failure and clears it on the next click", () =>
     Effect.gen(function*() {
       const play = yield* connected
       const obs = yield* FakeObs
 
-      obs.state.failNextCommand = "No source was found by the name of 2 - Brave + Cam"
+      obs.failNextCommand = "No source was found by the name of 2 - Brave + Cam"
       yield* play.click(scene(/Brave \+ Cam/))
       yield* play.expect(alert).toHaveText(/No source was found/)
       yield* play.expect(onAir(/Camera Only/)).toExist()
 
       yield* play.click(scene(/Brave \+ Cam/))
       yield* play.expect(alert).toBeAbsent()
+      yield* play.expect(onAir(/Brave \+ Cam/)).toExist()
     }))
 
   it.effect("relinks a capture whose window was closed and reopened", () =>
@@ -119,31 +133,37 @@ it.layer(Layer.mergeAll(TestHost.layer(), FakeHost), { buildPerTest: true })("St
       const obs = yield* FakeObs
       yield* play.expect(notice).toBeAbsent()
 
-      yield* obs.reopenWindow("Ghostty", 777)
+      obs.reopenWindow("Ghostty", 777)
       yield* TestClock.adjust("4 seconds")
-      assert.strictEqual(obs.state.bound.get("Ghostty Terminal"), 777)
-      assert.strictEqual(obs.state.bound.get("Brave Stream Browser"), 101)
+      assert.strictEqual(obs.bound.get("Ghostty Terminal"), 777)
+      assert.strictEqual(obs.bound.get("Brave Stream Browser"), 101)
       yield* play.expect(notice).toHaveText(/Relinked Ghostty Terminal/)
 
       yield* TestClock.adjust("6 seconds")
       yield* play.expect(notice).toBeAbsent()
     }))
 
-  it.effect("returns to the launch screen when OBS quits mid-stream", () =>
+  it.effect("returns to the launch screen when OBS quits mid-stream and recovers when it's back", () =>
     Effect.gen(function*() {
       const play = yield* connected
       const obs = yield* FakeObs
       yield* play.click(button("Go Live"))
       yield* play.click(button("Confirm Go Live?"))
 
-      yield* obs.disconnect
+      obs.stop()
       yield* play.expect(button("Launch OBS Studio")).toExist()
       yield* play.expect(Locator.text("Waiting for OBS…")).toExist()
+
+      obs.start()
+      yield* TestClock.adjust("1800 millis")
+      yield* play.expect(scene(/Camera Only/)).toExist()
+      yield* play.expect(button("Go Live")).toExist()
+      yield* play.expect(clock).toHaveText("00:00:00")
     }))
 
   it.effect("pins through the native host and follows pin changes from it", () =>
     Effect.gen(function*() {
-      const play = yield* HtmlPlay.make(StreamSwitcher, { initialPinned: false })
+      const play = yield* mount
       const bridge = yield* FakeBridge
 
       yield* play.click(button(/Pin on top/))

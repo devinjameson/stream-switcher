@@ -1,9 +1,5 @@
 import { Context, Effect, Layer, PubSub, Stream } from "effect"
 
-interface WebKitMessageHandler {
-  postMessage(payload: Record<string, unknown>): void
-}
-
 interface SwitcherWindow extends Window {
   readonly STREAM_SWITCHER_CONFIG?: {
     readonly ws_port?: number
@@ -13,12 +9,18 @@ interface SwitcherWindow extends Window {
   onPinStateChanged?: (pinned: boolean) => void
   readonly webkit?: {
     readonly messageHandlers?: {
-      readonly native?: WebKitMessageHandler
+      readonly native?: { postMessage(payload: Record<string, unknown>): void }
     }
   }
 }
 
-export const readHostConfig = (): { readonly port: number; readonly password: string; readonly initialPinned: boolean } => {
+export interface HostConfig {
+  readonly port: number
+  readonly password: string
+  readonly initialPinned: boolean
+}
+
+export const readHostConfig = (): HostConfig => {
   const win = window as SwitcherWindow
   return {
     port: win.STREAM_SWITCHER_CONFIG?.ws_port ?? 4455,
@@ -35,26 +37,22 @@ export class NativeBridge extends Context.Service<NativeBridge, {
   static readonly layerWebKit = Layer.effect(
     NativeBridge,
     Effect.gen(function*() {
-      const pubsub = yield* PubSub.dropping<boolean>({ capacity: 16 })
       const win = window as SwitcherWindow
-
-      win.onPinStateChanged = (pinned: boolean) => {
-        PubSub.publishUnsafe(pubsub, pinned)
-      }
-
-      yield* Effect.addFinalizer(() =>
+      const pinChanges = yield* PubSub.unbounded<boolean>()
+      yield* Effect.acquireRelease(
         Effect.sync(() => {
-          delete win.onPinStateChanged
-        })
+          win.onPinStateChanged = (pinned) => PubSub.publishUnsafe(pinChanges, pinned)
+        }),
+        () =>
+          Effect.sync(() => {
+            delete win.onPinStateChanged
+          })
       )
-
       const post = (payload: Record<string, unknown>) =>
-        Effect.sync(() => {
-          win.webkit?.messageHandlers?.native?.postMessage(payload)
-        })
+        Effect.sync(() => win.webkit?.messageHandlers?.native?.postMessage(payload))
 
       return NativeBridge.of({
-        pinChanges: Stream.fromPubSub(pubsub),
+        pinChanges: Stream.fromPubSub(pinChanges),
         togglePin: post({ action: "togglePin" }),
         openApp: (path) => post({ action: "openApp", path })
       })

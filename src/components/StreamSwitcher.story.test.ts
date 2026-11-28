@@ -2,7 +2,7 @@ import { Component } from "@effect/ui"
 import { Story } from "@effect/ui/testing"
 import { assert, describe, it } from "@effect/vitest"
 import { Effect } from "effect"
-import { DESKTOP_AUDIO_INPUT, STREAM_MIC_INPUT } from "../domain/Obs.ts"
+import { DESKTOP_AUDIO_INPUT, STREAM_MIC_INPUT } from "#domain/Obs"
 import { sampleSnapshot } from "../testing/fakes.ts"
 import {
   OpenApp,
@@ -44,7 +44,7 @@ describe("StreamSwitcher (Story)", () => {
       s.send(StreamSwitcherMessage.ClickedScene({ sceneName: "2 - Brave + Cam" }))
         .expectExact(SwitchScene)
       assert.deepStrictEqual(s.pending[0]?.command.args, { sceneName: "2 - Brave + Cam" })
-      s.resolve(SwitchScene, StreamSwitcherMessage.SucceededObsCommand())
+      s.resolve(SwitchScene, Component.noop)
     }))
 
   it.effect("issues nothing for a mic click on Step Away", () =>
@@ -60,11 +60,11 @@ describe("StreamSwitcher (Story)", () => {
       const s = yield* synced
       s.send(StreamSwitcherMessage.ClickedMicToggle()).expectExact(ToggleInputMute)
       assert.deepStrictEqual(s.pending[0]?.command.args, { inputName: STREAM_MIC_INPUT })
-      s.resolve(ToggleInputMute, StreamSwitcherMessage.SucceededObsCommand())
+      s.resolve(ToggleInputMute, Component.noop)
 
       s.send(StreamSwitcherMessage.ClickedDesktopAudioToggle()).expectExact(ToggleInputMute)
       assert.deepStrictEqual(s.pending[0]?.command.args, { inputName: DESKTOP_AUDIO_INPUT })
-      s.resolve(ToggleInputMute, StreamSwitcherMessage.SucceededObsCommand())
+      s.resolve(ToggleInputMute, Component.noop)
     }))
 
   it.effect("arms Go Live on the first click and lets the confirmation expire", () =>
@@ -86,7 +86,7 @@ describe("StreamSwitcher (Story)", () => {
       s.send(StreamSwitcherMessage.ClickedStreamToggle())
         .send(StreamSwitcherMessage.ClickedStreamToggle())
         .expectExact(StartStream)
-        .resolve(StartStream, StreamSwitcherMessage.SucceededObsCommand())
+        .resolve(StartStream, Component.noop)
 
       s.send(StreamSwitcherMessage.ChangedStreamState({ active: true }))
       assert.include(s.subscriptions, "stream-clock")
@@ -96,7 +96,7 @@ describe("StreamSwitcher (Story)", () => {
       s.send(StreamSwitcherMessage.ClickedStreamToggle())
         .send(StreamSwitcherMessage.ClickedStreamToggle())
         .expectExact(StopStream)
-        .resolve(StopStream, StreamSwitcherMessage.SucceededObsCommand())
+        .resolve(StopStream, Component.noop)
     }))
 
   it.effect("rebinds capture windows on each watch tick and shows a notice until it expires", () =>
@@ -104,12 +104,12 @@ describe("StreamSwitcher (Story)", () => {
       const s = yield* synced
       s.send(StreamSwitcherMessage.TickedWindowWatch())
         .expectExact(RebindWindows)
-        .resolve(RebindWindows, StreamSwitcherMessage.CheckedWindows({ reboundInputs: [] }))
+        .resolve(RebindWindows, StreamSwitcherMessage.CompletedRebindWindows({ reboundInputs: [] }))
       assert.isNull(s.model.notice)
 
       s.send(StreamSwitcherMessage.TickedWindowWatch())
         .expectExact(RebindWindows)
-        .resolve(RebindWindows, StreamSwitcherMessage.CheckedWindows({ reboundInputs: ["Ghostty Terminal"] }))
+        .resolve(RebindWindows, StreamSwitcherMessage.CompletedRebindWindows({ reboundInputs: ["Ghostty Terminal"] }))
       assert.include(s.model.notice ?? "", "Ghostty Terminal")
       assert.include(s.subscriptions, "notice-timeout")
 
@@ -117,24 +117,32 @@ describe("StreamSwitcher (Story)", () => {
       assert.isNull(s.model.notice)
     }))
 
-  it.effect("keeps an OBS failure until the next successful command", () =>
+  it.effect("shows a failed scene switch until the next click", () =>
     Effect.gen(function*() {
       const s = yield* synced
       s.send(StreamSwitcherMessage.ClickedScene({ sceneName: "2 - Brave + Cam" }))
         .expectExact(SwitchScene)
-        .resolve(SwitchScene, StreamSwitcherMessage.FailedObsCommand({ reason: "boom" }))
+        .resolve(SwitchScene, StreamSwitcherMessage.FailedSwitchScene({ reason: "boom" }))
       assert.strictEqual(s.model.error, "boom")
 
       s.send(StreamSwitcherMessage.ClickedScene({ sceneName: "2 - Brave + Cam" }))
       assert.isNull(s.model.error)
-      s.expectExact(SwitchScene).resolve(SwitchScene, StreamSwitcherMessage.SucceededObsCommand())
+      s.expectExact(SwitchScene).resolve(SwitchScene, Component.noop)
     }))
 
-  it.effect("launches native apps via OpenApp", () =>
+  it.effect("opens each quick-launch app by its path", () =>
     Effect.gen(function*() {
       const s = yield* Story.make(StreamSwitcherNoDeps, { initialPinned: true })
-      s.send(StreamSwitcherMessage.ClickedOpenApp({ path: "/Applications/OBS.app" }))
-        .expectExact(OpenApp)
-        .resolve(OpenApp, Component.noop)
+      const opens = [
+        [StreamSwitcherMessage.ClickedLaunchObs(), "/Applications/OBS.app"],
+        [StreamSwitcherMessage.ClickedOpenObs(), "/Applications/OBS.app"],
+        [StreamSwitcherMessage.ClickedOpenChat(), "/Applications/Social Stream.app"],
+        [StreamSwitcherMessage.ClickedOpenBrave(), "/Applications/Brave Browser.app"]
+      ] as const
+      for (const [message, path] of opens) {
+        s.send(message).expectExact(OpenApp)
+        assert.deepStrictEqual(s.pending[0]?.command.args, { path })
+        s.resolve(OpenApp, Component.noop)
+      }
     }))
 })

@@ -2,6 +2,9 @@
   "name": "stream-switcher",
   "private": true,
   "type": "module",
+  "imports": {
+    "#domain/*": "./src/domain/*.ts"
+  },
   "version": "0.1.0",
   "description": "Floating macOS Stream Deck / OBS Studio scene switcher built with Effect UI and Swift WKWebView",
   "scripts": {
