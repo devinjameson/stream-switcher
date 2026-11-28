@@ -3,3 +3,5 @@ dist/
 ui.html
 .DS_Store
 *.log
+__pycache__/
+scripts/snap

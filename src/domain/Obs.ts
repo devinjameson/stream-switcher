@@ -33,8 +33,10 @@ export class ObsCommandError extends Data.TaggedError("ObsCommandError")<{
   readonly reason: string
 }> {}
 
+export type SceneIcon = "camera" | "browser" | "code" | "terminal" | "away" | "scene"
+
 export interface SceneMeta {
-  readonly icon: string
+  readonly icon: SceneIcon
   readonly title: string
   readonly subtitle: string
   readonly isAway: boolean
@@ -49,24 +51,59 @@ export const describeScene = (sceneName: string): SceneMeta => {
   const lower = sceneName.toLowerCase()
   const title = sceneName.replace(/^\d+\s*-\s*/, "")
   if (lower.includes("camera only")) {
-    return { icon: "🎥", title, subtitle: "Safe fullscreen camera", isAway: false }
+    return { icon: "camera", title, subtitle: "Safe fullscreen camera", isAway: false }
   }
   if (lower.includes("brave")) {
-    return { icon: "🦁", title, subtitle: "Stream browser + corner cam", isAway: false }
+    return { icon: "browser", title, subtitle: "Stream browser + corner cam", isAway: false }
   }
   if (lower.includes("t3 code") || lower.includes("code")) {
-    return { icon: "💻", title, subtitle: "Code editor + corner cam", isAway: false }
+    return { icon: "code", title, subtitle: "Code editor + corner cam", isAway: false }
   }
   if (lower.includes("terminal") || lower.includes("ghostty")) {
-    return { icon: "⌨️", title, subtitle: "Ghostty + corner cam", isAway: false }
+    return { icon: "terminal", title, subtitle: "Ghostty + corner cam", isAway: false }
   }
   if (isAwayScene(sceneName)) {
-    return { icon: "☕", title, subtitle: "Paused card · Mic disconnected", isAway: true }
+    return { icon: "away", title, subtitle: "Paused card · Mic disconnected", isAway: true }
   }
-  return { icon: "🎬", title, subtitle: "OBS Scene", isAway: false }
+  return { icon: "scene", title, subtitle: "OBS Scene", isAway: false }
 }
 
-export const formatStreamClock = (totalSeconds: number): string => {
+export interface WindowCaptureSource {
+  readonly inputName: string
+  readonly appName: string
+}
+
+export const WINDOW_CAPTURE_SOURCES: ReadonlyArray<WindowCaptureSource> = [
+  { inputName: "Brave Stream Browser", appName: "Brave Browser" },
+  { inputName: "T3 Code Window", appName: "T3 Code" },
+  { inputName: "Ghostty Terminal", appName: "Ghostty" }
+]
+
+export interface CaptureWindow {
+  readonly name: string
+  readonly id: number
+}
+
+export interface WindowBinding {
+  readonly boundId: number
+  readonly windows: ReadonlyArray<CaptureWindow>
+}
+
+/**
+ * macOS gives a reopened window a new id, which leaves an OBS window capture
+ * pointing at nothing and rendering black. Returns the id to rebind to, or
+ * null when the bound window is still open or the app has no window.
+ */
+export const pickReplacementWindow = (
+  binding: WindowBinding,
+  appName: string
+): number | null => {
+  const ownWindows = binding.windows.filter((w) => w.id !== 0 && w.name.startsWith(`[${appName}`))
+  if (ownWindows.some((w) => w.id === binding.boundId)) return null
+  return ownWindows[0]?.id ?? null
+}
+
+export const formatStreamClock =(totalSeconds: number): string => {
   const safe = Math.max(0, Math.floor(totalSeconds))
   const hours = Math.floor(safe / 3600)
   const mins = Math.floor((safe % 3600) / 60)
