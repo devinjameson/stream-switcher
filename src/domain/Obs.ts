@@ -29,6 +29,53 @@ export const ObsEvent = UiSchema.TaggedEnum({
 })
 export type ObsEvent = typeof ObsEvent.Type
 
+export const ObsState = Schema.Struct({
+  connected: Schema.Boolean,
+  scenes: Schema.Array(ObsScene),
+  currentScene: Schema.String,
+  micMuted: Schema.Boolean,
+  desktopMuted: Schema.Boolean,
+  streamStartedAt: Schema.NullOr(Schema.Number)
+})
+export type ObsState = typeof ObsState.Type
+
+export const offlineObsState: ObsState = {
+  connected: false,
+  scenes: [],
+  currentScene: "",
+  micMuted: false,
+  desktopMuted: true,
+  streamStartedAt: null
+}
+
+export const applyObsEvent = (state: ObsState, event: ObsEvent, now: number): ObsState =>
+  ObsEvent.match(event, {
+    Connected: () => ({ ...state, connected: true }),
+    Disconnected: () => offlineObsState,
+    Synced: ({ snapshot }) => ({
+      connected: true,
+      scenes: snapshot.scenes,
+      currentScene: snapshot.currentScene,
+      micMuted: snapshot.micMuted,
+      desktopMuted: snapshot.desktopMuted,
+      streamStartedAt: snapshot.streaming ? now - snapshot.streamSeconds * 1000 : null
+    }),
+    ProgramSceneChanged: ({ sceneName }) => ({ ...state, currentScene: sceneName }),
+    InputMuteChanged: ({ inputName, muted }) =>
+      inputName === STREAM_MIC_INPUT
+        ? { ...state, micMuted: muted }
+        : inputName === DESKTOP_AUDIO_INPUT
+        ? { ...state, desktopMuted: muted }
+        : state,
+    StreamStateChanged: ({ active }) => ({
+      ...state,
+      streamStartedAt: active ? state.streamStartedAt ?? now : null
+    })
+  })
+
+export const streamSecondsAt = (state: ObsState, now: number): number =>
+  state.streamStartedAt === null ? 0 : Math.max(0, Math.floor((now - state.streamStartedAt) / 1000))
+
 export class ObsCommandError extends Data.TaggedError("ObsCommandError")<{
   readonly reason: string
 }> {}

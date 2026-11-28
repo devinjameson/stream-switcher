@@ -1,10 +1,13 @@
-import { Context, Deferred, Effect, HashMap, Layer, Option, PubSub, Ref, Schema, type Scope, Stream } from "effect"
+import { Clock, Context, Deferred, Effect, HashMap, Layer, Option, Ref, Schema, type Scope, Stream, SubscriptionRef } from "effect"
 import { Socket } from "effect/socket"
 import {
+  applyObsEvent,
   type CaptureWindow,
   DESKTOP_AUDIO_INPUT,
   ObsCommandError,
   ObsEvent,
+  type ObsState,
+  offlineObsState,
   STREAM_MIC_INPUT,
   type WindowBinding
 } from "#domain/Obs"
@@ -41,7 +44,7 @@ const RECONNECT_DELAY = "1800 millis"
 const textDecoder = new TextDecoder()
 
 export class ObsClient extends Context.Service<ObsClient, {
-  readonly events: Stream.Stream<ObsEvent>
+  readonly state: Stream.Stream<ObsState>
   setScene(sceneName: string): Effect.Effect<void, ObsCommandError>
   toggleInputMute(inputName: string): Effect.Effect<void, ObsCommandError>
   readonly startStream: Effect.Effect<void, ObsCommandError>
@@ -54,11 +57,14 @@ export class ObsClient extends Context.Service<ObsClient, {
     Effect.gen(function*() {
       const { url, password } = yield* ObsConnection
       const socket = yield* Socket.makeWebSocket(url)
-      const events = yield* PubSub.unbounded<ObsEvent>()
+      const state = yield* SubscriptionRef.make(offlineObsState)
       const session = yield* Ref.make(Option.none<Session>())
       const nextRequestId = yield* Ref.make(0)
 
-      const emit = (event: ObsEvent) => PubSub.publish(events, event)
+      const emit = (event: ObsEvent) =>
+        Clock.currentTimeMillis.pipe(
+          Effect.flatMap((now) => SubscriptionRef.update(state, (current) => applyObsEvent(current, event, now)))
+        )
 
       const request = <A>(
         requestType: string,
@@ -199,7 +205,7 @@ export class ObsClient extends Context.Service<ObsClient, {
         Effect.asVoid(request(requestType, requestData, EmptyResponse))
 
       return ObsClient.of({
-        events: Stream.fromPubSub(events),
+        state: SubscriptionRef.changes(state),
         setScene: (sceneName) => command("SetCurrentProgramScene", { sceneName }),
         toggleInputMute: (inputName) => command("ToggleInputMute", { inputName }),
         startStream: command("StartStream"),

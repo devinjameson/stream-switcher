@@ -1,9 +1,9 @@
-import { type CaptureWindow, type ObsSnapshot, STREAM_MIC_INPUT } from "#domain/Obs"
+import { type CaptureWindow, type ObsSnapshot, type ObsState, STREAM_MIC_INPUT } from "#domain/Obs"
 import { authenticate } from "#domain/ObsProtocol"
 import { Context, Effect, Layer, PubSub, Stream } from "effect"
 import { Socket } from "effect/socket"
-import { NativeBridge } from "../services/NativeBridge.ts"
-import { ObsConnection } from "../services/ObsClient.ts"
+import { NativeBridge } from "../host/services/NativeBridge.ts"
+import { ObsConnection } from "../obs/services/ObsClient.ts"
 
 export const sampleSnapshot: ObsSnapshot = {
   scenes: [
@@ -18,6 +18,15 @@ export const sampleSnapshot: ObsSnapshot = {
   desktopMuted: true,
   streaming: false,
   streamSeconds: 0
+}
+
+export const sampleObsState: ObsState = {
+  connected: true,
+  scenes: sampleSnapshot.scenes,
+  currentScene: sampleSnapshot.currentScene,
+  micMuted: false,
+  desktopMuted: true,
+  streamStartedAt: null
 }
 
 const PASSWORD = "fake-obs-password"

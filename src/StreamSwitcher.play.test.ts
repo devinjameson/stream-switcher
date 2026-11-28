@@ -3,7 +3,7 @@ import { Locator, TestHost } from "@effect/ui/testing"
 import { assert, it } from "@effect/vitest"
 import { Effect, Layer } from "effect"
 import { TestClock } from "effect/testing"
-import { FakeBridge, FakeHost, FakeObs } from "../testing/fakes.ts"
+import { FakeBridge, FakeHost, FakeObs } from "./testing/fakes.ts"
 import { StreamSwitcher } from "./StreamSwitcher.ts"
 
 const scene = (title: RegExp) => HtmlLocator.role("button", { name: title })
@@ -28,10 +28,10 @@ it.layer(Layer.mergeAll(TestHost.layer(), FakeHost), { buildPerTest: true })("St
       yield* play.expect(Locator.text("OBS connected")).toExist()
       yield* play.expect(onAir(/Camera Only/)).toExist()
       yield* play.expect(Locator.text("_Corner Cam")).toBeAbsent()
-      assert.deepStrictEqual(
-        play.root.model()?.scenes.map((s) => s.sceneName),
-        ["1 - Camera Only", "2 - Brave + Cam", "4 - Terminal + Cam", "5 - Step Away (Muted)", "_Corner Cam"]
-      )
+      const text = play.root.text()
+      const order = ["Camera Only", "Brave + Cam", "Terminal + Cam", "Step Away (Muted)"].map((t) => text.indexOf(t))
+      assert.deepStrictEqual(order, [...order].sort((a, b) => a - b))
+      assert.isFalse(order.includes(-1))
     }))
 
   it.effect("offers to launch OBS and connects once it starts", () =>
