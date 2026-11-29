@@ -143,6 +143,17 @@ it.layer(Layer.mergeAll(TestHost.layer(), FakePlatform), { buildPerTest: true })
       yield* play.expect(notice).toBeAbsent()
     }))
 
+  it.effect("relinks the camera when it comes back under a new device id", () =>
+    Effect.gen(function*() {
+      const play = yield* connected
+      const obs = yield* FakeObs
+
+      obs.reregisterCamera("Opal Composer", "opal-2")
+      yield* TestClock.adjust("4 seconds")
+      assert.strictEqual(obs.boundCamera, "opal-2")
+      yield* play.expect(notice).toHaveText(/Relinked Opal Composer Camera/)
+    }))
+
   it.effect("returns to the launch screen when OBS quits mid-stream and recovers when it's back", () =>
     Effect.gen(function*() {
       const play = yield* connected

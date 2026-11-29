@@ -69,11 +69,19 @@ export const StreamStatusResponse = Schema.Struct({
 })
 
 export const InputSettingsResponse = Schema.Struct({
-  inputSettings: Schema.Struct({ window: Schema.optionalKey(Schema.Number) })
+  inputSettings: Schema.Struct({
+    window: Schema.optionalKey(Schema.Number),
+    device: Schema.optionalKey(Schema.String),
+    device_name: Schema.optionalKey(Schema.String)
+  })
 })
 
 export const PropertyItemsResponse = Schema.Struct({
-  propertyItems: Schema.Array(Schema.Struct({ itemName: Schema.String, itemValue: Schema.Unknown }))
+  propertyItems: Schema.Array(Schema.Struct({
+    itemName: Schema.String,
+    itemValue: Schema.Unknown,
+    itemEnabled: Schema.optionalKey(Schema.Boolean)
+  }))
 })
 
 export const EmptyResponse = Schema.Unknown

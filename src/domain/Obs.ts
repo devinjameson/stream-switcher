@@ -153,7 +153,32 @@ export const pickReplacementWindow = (
   return ownWindows[0]?.id ?? null
 }
 
-export const formatStreamClock =(totalSeconds: number): string => {
+export const CAMERA_INPUT = "Opal Composer Camera"
+
+export interface CameraDevice {
+  readonly name: string
+  readonly id: string
+  readonly enabled: boolean
+}
+
+export interface CameraBinding {
+  readonly boundId: string
+  readonly boundName: string
+  readonly devices: ReadonlyArray<CameraDevice>
+}
+
+/**
+ * A virtual camera that restarts or updates can come back under a new device
+ * id, leaving the old one listed but disabled and the OBS source blank.
+ * Returns the id of the live device with the same name, or null when the
+ * bound device is still live or no replacement exists.
+ */
+export const pickReplacementCamera = (binding: CameraBinding): string | null => {
+  if (binding.devices.some((d) => d.enabled && d.id === binding.boundId)) return null
+  return binding.devices.find((d) => d.enabled && d.id !== "" && d.name === binding.boundName)?.id ?? null
+}
+
+export const formatStreamClock = (totalSeconds: number): string => {
   const safe = Math.max(0, Math.floor(totalSeconds))
   const hours = Math.floor(safe / 3600)
   const mins = Math.floor((safe % 3600) / 60)

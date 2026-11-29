@@ -1,4 +1,11 @@
-import { type CaptureWindow, type ObsSnapshot, type ObsState, STREAM_MIC_INPUT } from "#domain/Obs"
+import {
+  CAMERA_INPUT,
+  type CameraDevice,
+  type CaptureWindow,
+  type ObsSnapshot,
+  type ObsState,
+  STREAM_MIC_INPUT
+} from "#domain/Obs"
 import { authenticate } from "#domain/ObsProtocol"
 import { Context, Effect, Layer, PubSub, Stream } from "effect"
 import { Socket } from "effect/socket"
@@ -50,6 +57,11 @@ export class FakeObsServer {
     { name: "[Ghostty] ~", id: 103 }
   ]
   readonly bound = new Map([["Brave Stream Browser", 101], ["T3 Code Window", 102], ["Ghostty Terminal", 103]])
+  cameras: ReadonlyArray<CameraDevice> = [
+    { name: "Studio Display Camera", id: "studio-1", enabled: true },
+    { name: "Opal Composer", id: "opal-1", enabled: true }
+  ]
+  boundCamera = "opal-1"
   failNextCommand: string | null = null
   running = true
   private readonly clients = new Set<FakeObsSocket>()
@@ -73,6 +85,13 @@ export class FakeObsServer {
 
   reopenWindow(appName: string, newId: number) {
     this.windows = this.windows.map((w) => w.name.startsWith(`[${appName}`) ? { ...w, id: newId } : w)
+  }
+
+  reregisterCamera(name: string, newId: string) {
+    this.cameras = [
+      ...this.cameras.map((c) => c.name === name ? { ...c, enabled: false } : c),
+      { name, id: newId, enabled: true }
+    ]
   }
 
   forget(client: FakeObsSocket) {
@@ -132,16 +151,21 @@ export class FakeObsServer {
         return { ok: true, event: { eventType: "StreamStateChanged", eventData: { outputActive } } }
       }
       case "GetInputSettings":
-        return { ok: true, data: { inputSettings: { window: this.bound.get(requestData.inputName) ?? 0 } } }
+        return requestData.inputName === CAMERA_INPUT
+          ? { ok: true, data: { inputSettings: { device: this.boundCamera, device_name: "Opal Composer" } } }
+          : { ok: true, data: { inputSettings: { window: this.bound.get(requestData.inputName) ?? 0 } } }
       case "GetInputPropertiesListPropertyItems":
         return {
           ok: true,
           data: {
-            propertyItems: this.windows.map((w) => ({ itemName: w.name, itemValue: w.id, itemEnabled: true }))
+            propertyItems: requestData.propertyName === "device"
+              ? this.cameras.map((c) => ({ itemName: c.name, itemValue: c.id, itemEnabled: c.enabled }))
+              : this.windows.map((w) => ({ itemName: w.name, itemValue: w.id, itemEnabled: true }))
           }
         }
       case "SetInputSettings":
-        this.bound.set(requestData.inputName, requestData.inputSettings.window)
+        if (requestData.inputName === CAMERA_INPUT) this.boundCamera = requestData.inputSettings.device
+        else this.bound.set(requestData.inputName, requestData.inputSettings.window)
         return { ok: true }
       default:
         return { ok: false, comment: `Unknown request ${requestType}` }

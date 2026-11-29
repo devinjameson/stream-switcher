@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import configparser
+import copy
 import json
 import os
 import secrets
@@ -255,11 +256,6 @@ def scene_item(name: str, item_id: int, x=0.0, y=0.0, w=1920.0, h=1080.0, visibl
 CAMERA_NAME = os.environ.get("STREAM_CAMERA", "Opal Composer")
 
 
-def friend_audio_item(item_id: int):
-    # Parked just off-canvas: invisible on stream, but visible to OBS so the friend's voice stays in the mix.
-    return scene_item("Friend Camera", item_id, 1920, 0, 960, 540)
-
-
 def find_camera_id(name: str) -> str:
     try:
         out = subprocess.run(
@@ -298,6 +294,7 @@ source_names = [
     "Friend Camera",
     "Step Away Card",
     "_Corner Cam",
+    "_Friend Corner",
     "1 - Camera Only",
     "2 - Brave + Cam",
     "3 - T3 Code + Cam",
@@ -688,8 +685,8 @@ sources = [
                 scene_item("Stream Mic", 1),
                 scene_item("Desktop Audio", 2),
                 scene_item("Opal Composer Camera", 3, 0, 0, 1920, 1080),
-                scene_item("Featured Chat Popup", 4, 0, 0, 1920, 1080),
-                friend_audio_item(5),
+                scene_item("_Friend Corner", 4, 1464, 808, 424, 239),
+                scene_item("Featured Chat Popup", 5, 0, 0, 1920, 1080),
             ],
         },
         "mixers": 0,
@@ -724,8 +721,8 @@ sources = [
                 scene_item("Desktop Audio", 2),
                 scene_item("Brave Stream Browser", 3, 0, 0, 1920, 1080),
                 scene_item("_Corner Cam", 4, 1464, 808, 424, 239),
-                scene_item("Featured Chat Popup", 5, 0, 0, 1920, 1080),
-                friend_audio_item(6),
+                scene_item("_Friend Corner", 5, 1464, 553, 424, 239),
+                scene_item("Featured Chat Popup", 6, 0, 0, 1920, 1080),
             ],
         },
         "mixers": 0,
@@ -760,8 +757,8 @@ sources = [
                 scene_item("Desktop Audio", 2),
                 scene_item("T3 Code Window", 3, 0, 0, 1920, 1080),
                 scene_item("_Corner Cam", 4, 1464, 808, 424, 239),
-                scene_item("Featured Chat Popup", 5, 0, 0, 1920, 1080),
-                friend_audio_item(6),
+                scene_item("_Friend Corner", 5, 1464, 553, 424, 239),
+                scene_item("Featured Chat Popup", 6, 0, 0, 1920, 1080),
             ],
         },
         "mixers": 0,
@@ -796,8 +793,8 @@ sources = [
                 scene_item("Desktop Audio", 2),
                 scene_item("Ghostty Terminal", 3, 0, 0, 1920, 1080),
                 scene_item("_Corner Cam", 4, 1464, 808, 424, 239),
-                scene_item("Featured Chat Popup", 5, 0, 0, 1920, 1080),
-                friend_audio_item(6),
+                scene_item("_Friend Corner", 5, 1464, 553, 424, 239),
+                scene_item("Featured Chat Popup", 6, 0, 0, 1920, 1080),
             ],
         },
         "mixers": 0,
@@ -885,6 +882,17 @@ sources = [
     },
 ]
 
+# The friend's corner cam is a copy of _Corner Cam (same rounded mask) around Friend Camera.
+# It stacks above your corner cam and stays transparent until a friend joins.
+corner_index = next(i for i, s in enumerate(sources) if s["name"] == "_Corner Cam")
+friend_corner = copy.deepcopy(sources[corner_index])
+friend_corner["name"] = "_Friend Corner"
+friend_corner["uuid"] = source_uuids["_Friend Corner"]
+friend_corner["settings"]["items"] = [scene_item("Friend Camera", 1, 0, 0, 1920, 1080)]
+for f in friend_corner["filters"]:
+    f["uuid"] = make_uuid()
+sources.insert(corner_index + 1, friend_corner)
+
 scene_collection = {
     "current_scene": "1 - Camera Only",
     "current_program_scene": "1 - Camera Only",
@@ -896,6 +904,7 @@ scene_collection = {
         {"name": "5 - Friend + Cam"},
         {"name": "6 - Step Away (Muted)"},
         {"name": "_Corner Cam"},
+        {"name": "_Friend Corner"},
     ],
     "name": "Stream Setup",
     "sources": sources,

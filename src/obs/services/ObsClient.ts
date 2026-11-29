@@ -2,6 +2,8 @@ import { Clock, Context, Deferred, Effect, HashMap, Layer, Option, Ref, Schema, 
 import { Socket } from "effect/socket"
 import {
   applyObsEvent,
+  type CameraBinding,
+  type CameraDevice,
   type CaptureWindow,
   DESKTOP_AUDIO_INPUT,
   ObsCommandError,
@@ -51,6 +53,8 @@ export class ObsClient extends Context.Service<ObsClient, {
   readonly stopStream: Effect.Effect<void, ObsCommandError>
   windowBinding(inputName: string): Effect.Effect<WindowBinding, ObsCommandError>
   bindWindow(inputName: string, windowId: number): Effect.Effect<void, ObsCommandError>
+  cameraBinding(inputName: string): Effect.Effect<CameraBinding, ObsCommandError>
+  bindCamera(inputName: string, deviceId: string): Effect.Effect<void, ObsCommandError>
 }>()("app/ObsClient") {
   static readonly layer = Layer.effect(
     ObsClient,
@@ -223,7 +227,24 @@ export class ObsClient extends Context.Service<ObsClient, {
             }))
           ),
         bindWindow: (inputName, windowId) =>
-          command("SetInputSettings", { inputName, inputSettings: { window: windowId }, overlay: true })
+          command("SetInputSettings", { inputName, inputSettings: { window: windowId }, overlay: true }),
+        cameraBinding: (inputName) =>
+          Effect.all({
+            settings: request("GetInputSettings", { inputName }, InputSettingsResponse),
+            list: request("GetInputPropertiesListPropertyItems", { inputName, propertyName: "device" }, PropertyItemsResponse)
+          }).pipe(
+            Effect.map(({ settings, list }): CameraBinding => ({
+              boundId: settings.inputSettings.device ?? "",
+              boundName: settings.inputSettings.device_name ?? "",
+              devices: list.propertyItems.flatMap((item): Array<CameraDevice> =>
+                typeof item.itemValue === "string"
+                  ? [{ name: item.itemName, id: item.itemValue, enabled: item.itemEnabled ?? true }]
+                  : []
+              )
+            }))
+          ),
+        bindCamera: (inputName, deviceId) =>
+          command("SetInputSettings", { inputName, inputSettings: { device: deviceId }, overlay: true })
       })
     })
   )

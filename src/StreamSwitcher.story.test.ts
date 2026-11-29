@@ -6,7 +6,7 @@ import { Effect } from "effect"
 import { sampleObsState } from "./testing/fakes.ts"
 import {
   OpenApp,
-  RebindWindows,
+  RelinkCaptures,
   StartStream,
   StopStream,
   StreamSwitcherMessage,
@@ -35,7 +35,7 @@ describe("StreamSwitcher (Story)", () => {
   it.effect("watches capture windows once OBS is connected", () =>
     Effect.gen(function*() {
       const s = yield* connected
-      assert.include(s.subscriptions, "window-watch")
+      assert.include(s.subscriptions, "capture-watch")
       assert.notInclude(s.subscriptions, "stream-clock")
     }))
 
@@ -109,17 +109,17 @@ describe("StreamSwitcher (Story)", () => {
       assert.strictEqual(s.model.confirming, "End")
     }))
 
-  it.effect("rebinds capture windows on each watch tick and shows a notice until it expires", () =>
+  it.effect("relinks captures on each watch tick and shows a notice until it expires", () =>
     Effect.gen(function*() {
       const s = yield* connected
-      s.send(StreamSwitcherMessage.TickedWindowWatch())
-        .expectExact(RebindWindows)
-        .resolve(RebindWindows, StreamSwitcherMessage.CompletedRebindWindows({ reboundInputs: [] }))
+      s.send(StreamSwitcherMessage.TickedCaptureWatch())
+        .expectExact(RelinkCaptures)
+        .resolve(RelinkCaptures, StreamSwitcherMessage.CompletedRelinkCaptures({ relinkedInputs: [] }))
       assert.isNull(s.model.notice)
 
-      s.send(StreamSwitcherMessage.TickedWindowWatch())
-        .expectExact(RebindWindows)
-        .resolve(RebindWindows, StreamSwitcherMessage.CompletedRebindWindows({ reboundInputs: ["Ghostty Terminal"] }))
+      s.send(StreamSwitcherMessage.TickedCaptureWatch())
+        .expectExact(RelinkCaptures)
+        .resolve(RelinkCaptures, StreamSwitcherMessage.CompletedRelinkCaptures({ relinkedInputs: ["Ghostty Terminal"] }))
       assert.include(s.model.notice ?? "", "Ghostty Terminal")
       assert.include(s.subscriptions, "notice-timeout")
 

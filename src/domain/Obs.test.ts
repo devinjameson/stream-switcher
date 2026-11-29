@@ -5,6 +5,7 @@ import {
   formatStreamClock,
   ObsEvent,
   offlineObsState,
+  pickReplacementCamera,
   pickReplacementWindow,
   streamSecondsAt
 } from "./Obs.ts"
@@ -35,6 +36,26 @@ describe("pickReplacementWindow", () => {
 
   it("ignores the empty window entry", () => {
     assert.isNull(pickReplacementWindow({ boundId: 99, windows: [{ name: "[Ghostty]", id: 0 }] }, "Ghostty"))
+  })
+})
+
+describe("pickReplacementCamera", () => {
+  const devices = [
+    { name: "Studio Display Camera", id: "studio", enabled: true },
+    { name: "Opal Composer", id: "old", enabled: false },
+    { name: "Opal Composer", id: "new", enabled: true }
+  ]
+
+  it("keeps a binding whose device is live", () => {
+    assert.isNull(pickReplacementCamera({ boundId: "new", boundName: "Opal Composer", devices }))
+  })
+
+  it("moves to the live device with the same name", () => {
+    assert.strictEqual(pickReplacementCamera({ boundId: "old", boundName: "Opal Composer", devices }), "new")
+  })
+
+  it("never switches to a different camera", () => {
+    assert.isNull(pickReplacementCamera({ boundId: "gone", boundName: "Opal C1", devices }))
   })
 })
 

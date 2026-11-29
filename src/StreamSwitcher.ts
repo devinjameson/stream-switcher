@@ -2,6 +2,7 @@ import { Command, Component, Head, Subscription, UiSchema } from "@effect/ui"
 import { Button } from "@effect/ui-kit"
 import { Html } from "@effect/ui/html"
 import {
+  CAMERA_INPUT,
   DESKTOP_AUDIO_INPUT,
   describeScene,
   formatStreamClock,
@@ -9,6 +10,7 @@ import {
   type ObsScene,
   type ObsState,
   offlineObsState,
+  pickReplacementCamera,
   pickReplacementWindow,
   STREAM_MIC_INPUT,
   streamSecondsAt,
@@ -40,7 +42,7 @@ export type StreamSwitcherModel = typeof StreamSwitcherModel.Type
 export const StreamSwitcherMessage = UiSchema.TaggedEnum({
   ChangedPinState: { pinned: Schema.Boolean },
   TickedStreamClock: { now: Schema.Number },
-  TickedWindowWatch: {},
+  TickedCaptureWatch: {},
   ExpiredStreamConfirm: {},
   ExpiredNotice: {},
   ClickedScene: { sceneName: Schema.String },
@@ -52,7 +54,7 @@ export const StreamSwitcherMessage = UiSchema.TaggedEnum({
   ClickedOpenObs: {},
   ClickedOpenChat: {},
   ClickedOpenBrave: {},
-  CompletedRebindWindows: { reboundInputs: Schema.Array(Schema.String) },
+  CompletedRelinkCaptures: { relinkedInputs: Schema.Array(Schema.String) },
   FailedSwitchScene: { reason: Schema.String },
   FailedToggleInputMute: { reason: Schema.String },
   FailedStartStream: { reason: Schema.String },
@@ -126,13 +128,13 @@ export class StopStream extends Command.Service<StopStream>()(
   )
 }
 
-export class RebindWindows extends Command.Service<RebindWindows>()(
-  "switcher/RebindWindows",
+export class RelinkCaptures extends Command.Service<RelinkCaptures>()(
+  "switcher/RelinkCaptures",
   { args: {}, success: StreamSwitcherMessage, mode: "switch" }
 ) {
   static readonly layer = this.toLayer(
-    ObsClient.useSync((obs) => () =>
-      Effect.forEach(WINDOW_CAPTURE_SOURCES, ({ inputName, appName }) =>
+    ObsClient.useSync((obs) => () => {
+      const windows = Effect.forEach(WINDOW_CAPTURE_SOURCES, ({ inputName, appName }) =>
         obs.windowBinding(inputName).pipe(
           Effect.flatMap((binding) => {
             const windowId = pickReplacementWindow(binding, appName)
@@ -141,10 +143,24 @@ export class RebindWindows extends Command.Service<RebindWindows>()(
               : Effect.as(obs.bindWindow(inputName, windowId), [inputName])
           }),
           Effect.orElseSucceed((): ReadonlyArray<string> => [])
-        )).pipe(
-          Effect.map((rebound) => StreamSwitcherMessage.CompletedRebindWindows({ reboundInputs: rebound.flat() }))
+        ))
+      const camera = obs.cameraBinding(CAMERA_INPUT).pipe(
+        Effect.flatMap((binding) => {
+          const deviceId = pickReplacementCamera(binding)
+          return deviceId === null
+            ? Effect.succeed([])
+            : Effect.as(obs.bindCamera(CAMERA_INPUT, deviceId), [CAMERA_INPUT])
+        }),
+        Effect.orElseSucceed((): ReadonlyArray<string> => [])
+      )
+      return Effect.all([windows, camera]).pipe(
+        Effect.map(([relinkedWindows, relinkedCamera]) =>
+          StreamSwitcherMessage.CompletedRelinkCaptures({
+            relinkedInputs: [...relinkedWindows.flat(), ...relinkedCamera]
+          })
         )
-    )
+      )
+    })
   )
 }
 
@@ -312,7 +328,7 @@ export const StreamSwitcherNoDeps = StreamSwitcherDef.make({
   update: {
     ChangedPinState: ($, { pinned }) => $.evolve({ pinned }),
     TickedStreamClock: ($, { now }) => $.evolve({ now }),
-    TickedWindowWatch: ($) => $.run(RebindWindows.make()),
+    TickedCaptureWatch: ($) => $.run(RelinkCaptures.make()),
     ExpiredStreamConfirm: ($) => $.evolve({ confirming: null }),
     ExpiredNotice: ($) => $.evolve({ notice: null }),
     ClickedScene: ($, { sceneName }) =>
@@ -336,10 +352,10 @@ export const StreamSwitcherNoDeps = StreamSwitcherDef.make({
     ClickedOpenObs: ($) => $.run(OpenApp.make({ path: APP_PATHS.obs })),
     ClickedOpenChat: ($) => $.run(OpenApp.make({ path: APP_PATHS.chat })),
     ClickedOpenBrave: ($) => $.run(OpenApp.make({ path: APP_PATHS.brave })),
-    CompletedRebindWindows: ($, { reboundInputs }) =>
-      reboundInputs.length === 0
+    CompletedRelinkCaptures: ($, { relinkedInputs }) =>
+      relinkedInputs.length === 0
         ? $.model
-        : $.evolve({ notice: `Relinked ${reboundInputs.join(", ")} to its open window` }),
+        : $.evolve({ notice: `Relinked ${relinkedInputs.join(", ")}` }),
     FailedSwitchScene: ($, { reason }) => $.evolve({ error: reason }),
     FailedToggleInputMute: ($, { reason }) => $.evolve({ error: reason }),
     FailedStartStream: ($, { reason }) => $.evolve({ error: reason }),
@@ -356,8 +372,8 @@ export const StreamSwitcherNoDeps = StreamSwitcherDef.make({
       ),
       obs.connected &&
         Subscription.make(
-          "window-watch",
-          Stream.tick("4 seconds").pipe(Stream.as(StreamSwitcherMessage.TickedWindowWatch()))
+          "capture-watch",
+          Stream.tick("4 seconds").pipe(Stream.as(StreamSwitcherMessage.TickedCaptureWatch()))
         ),
       obs.streamStartedAt !== null &&
         Subscription.make(
@@ -393,7 +409,7 @@ export const StreamSwitcher = StreamSwitcherNoDeps.pipe(
       ToggleInputMute.layer,
       StartStream.layer,
       StopStream.layer,
-      RebindWindows.layer,
+      RelinkCaptures.layer,
       TogglePin.layer,
       OpenApp.layer
     ).pipe(Layer.provideMerge(ObsClient.layer))
