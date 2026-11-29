@@ -47,11 +47,15 @@ pnpm build:app   # Build Effect UI bundle + compile & sign /Applications/Stream 
 
 ## OBS setup
 
-`obs/configure_obs.py` writes a complete OBS setup: a 1080p60 profile, Twitch plus YouTube and X via Aitum Multistream (stream keys left blank), five scenes with a rounded corner cam, the Step Away card, and obs-websocket with a generated password. **It overwrites your current OBS profile and scene collection**, so quit OBS first.
+`obs/configure_obs.py` writes a complete OBS setup: a 1080p60 profile streaming to Twitch (key left blank), six scenes with a rounded corner cam, a Friend + Cam scene, the Step Away card, and obs-websocket with a generated password. **It overwrites your current OBS profile and scene collection**, so quit OBS first. Add extra destinations like YouTube or X as outputs in the Aitum Multistream dock; they share the main encode.
 
 ```sh
 STREAM_CAMERA="Opal Composer" python3 obs/configure_obs.py
 ```
 
 Credentials are stored in `~/Library/Application Support/obs-studio/stream-assets/local-credentials.json` and never leave the machine.
+
+### Streaming with a friend
+
+The Friend + Cam scene shows a guest's camera next to yours through [VDO.Ninja](https://vdo.ninja), peer to peer with no accounts. The script writes two private links to `stream-assets/friend-links.txt`: send the first to your friend, and open the second yourself in a normal browser tab so they can hear you. Their voice plays in every scene except Step Away and is monitored to your output, so both of you should wear headphones.
 

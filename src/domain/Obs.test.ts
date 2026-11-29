@@ -1,5 +1,13 @@
 import { assert, describe, it } from "@effect/vitest"
-import { applyObsEvent, formatStreamClock, ObsEvent, offlineObsState, pickReplacementWindow, streamSecondsAt } from "./Obs.ts"
+import {
+  applyObsEvent,
+  describeScene,
+  formatStreamClock,
+  ObsEvent,
+  offlineObsState,
+  pickReplacementWindow,
+  streamSecondsAt
+} from "./Obs.ts"
 
 const windows = [
   { name: "[Brave Browser] Stream", id: 10 },
@@ -27,6 +35,23 @@ describe("pickReplacementWindow", () => {
 
   it("ignores the empty window entry", () => {
     assert.isNull(pickReplacementWindow({ boundId: 99, windows: [{ name: "[Ghostty]", id: 0 }] }, "Ghostty"))
+  })
+})
+
+describe("describeScene", () => {
+  it("drops the number prefix and picks an icon by name", () => {
+    assert.deepStrictEqual(
+      ["1 - Camera Only", "5 - Friend + Cam", "6 - Step Away (Muted)", "Intro"].map((name) => {
+        const { icon, title, isAway } = describeScene(name)
+        return { icon, title, isAway }
+      }),
+      [
+        { icon: "camera", title: "Camera Only", isAway: false },
+        { icon: "guest", title: "Friend + Cam", isAway: false },
+        { icon: "away", title: "Step Away (Muted)", isAway: true },
+        { icon: "scene", title: "Intro", isAway: false }
+      ]
+    )
   })
 })
 

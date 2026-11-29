@@ -80,7 +80,7 @@ export class ObsCommandError extends Data.TaggedError("ObsCommandError")<{
   readonly reason: string
 }> {}
 
-export type SceneIcon = "camera" | "browser" | "code" | "terminal" | "away" | "scene"
+export type SceneIcon = "camera" | "browser" | "code" | "terminal" | "guest" | "away" | "scene"
 
 export interface SceneMeta {
   readonly icon: SceneIcon
@@ -108,6 +108,9 @@ export const describeScene = (sceneName: string): SceneMeta => {
   }
   if (lower.includes("terminal") || lower.includes("ghostty")) {
     return { icon: "terminal", title, subtitle: "Ghostty + corner cam", isAway: false }
+  }
+  if (lower.includes("friend") || lower.includes("guest")) {
+    return { icon: "guest", title, subtitle: "Side by side with a guest", isAway: false }
   }
   if (isAwayScene(sceneName)) {
     return { icon: "away", title, subtitle: "Paused card · Mic disconnected", isAway: true }

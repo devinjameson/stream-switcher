@@ -15,21 +15,24 @@ PROFILE_DIR = os.path.join(OBS_DIR, "basic", "profiles", "Stream_1080p60")
 SCENES_DIR = os.path.join(OBS_DIR, "basic", "scenes")
 ASSETS_DIR = os.path.join(OBS_DIR, "stream-assets")
 WS_CFG_DIR = os.path.join(OBS_DIR, "plugin_config", "obs-websocket")
-AITUM_CFG_DIR = os.path.join(OBS_DIR, "plugin_config", "aitum-multistream")
 
-for d in (PROFILE_DIR, SCENES_DIR, ASSETS_DIR, WS_CFG_DIR, AITUM_CFG_DIR):
+for d in (PROFILE_DIR, SCENES_DIR, ASSETS_DIR, WS_CFG_DIR):
     os.makedirs(d, exist_ok=True)
 
-# 1. Generate or preserve local OBS WebSocket credentials + Social Stream Ninja session token
+# 1. Generate or preserve local credentials: OBS WebSocket, Social Stream Ninja session, VDO.Ninja friend link
 meta_path = os.path.join(ASSETS_DIR, "local-credentials.json")
-if os.path.exists(meta_path):
-    meta = json.load(open(meta_path))
-else:
-    meta = {
-        "ws_port": 4455,
-        "ws_password": secrets.token_urlsafe(18),
-        "ssn_session": "ssn_" + secrets.token_hex(6),
-    }
+meta = json.load(open(meta_path)) if os.path.exists(meta_path) else {}
+defaults = {
+    "ws_port": lambda: 4455,
+    "ws_password": lambda: secrets.token_urlsafe(18),
+    "ssn_session": lambda: "ssn_" + secrets.token_hex(6),
+    "vdo_friend_id": lambda: "f" + secrets.token_hex(6),
+    "vdo_host_id": lambda: "h" + secrets.token_hex(6),
+    "vdo_password": lambda: secrets.token_hex(8),
+}
+if any(key not in meta for key in defaults):
+    for key, make in defaults.items():
+        meta.setdefault(key, make())
     with open(meta_path, "w") as f:
         json.dump(meta, f, indent=2)
     os.chmod(meta_path, 0o600)
@@ -216,31 +219,7 @@ with open(os.path.join(WS_CFG_DIR, "config.json"), "w") as f:
         indent=2,
     )
 
-# 7. Configure Aitum Multistream with YouTube and X (Twitter) sharing OBS Main Encoder
-with open(os.path.join(AITUM_CFG_DIR, "config.json"), "w") as f:
-    json.dump(
-        {
-            "outputs": [
-                {
-                    "enabled": True,
-                    "name": "YouTube Live",
-                    "stream_server": "rtmps://a.rtmp.youtube.com:443/live2",
-                    "stream_key": "",
-                },
-                {
-                    "enabled": True,
-                    "name": "X (Twitter)",
-                    "stream_server": "rtmps://ca.pscp.tv:443/x",
-                    "stream_key": "",
-                },
-            ]
-        },
-        f,
-        indent=2,
-    )
-
-
-# 8. Build the 5-scene OBS Scene Collection (plus _Corner Cam rounded helper)
+# 7. Build the 6-scene OBS Scene Collection (plus _Corner Cam rounded helper)
 def make_uuid() -> str:
     return str(uuid.uuid4())
 
@@ -274,6 +253,11 @@ def scene_item(name: str, item_id: int, x=0.0, y=0.0, w=1920.0, h=1080.0, visibl
 
 
 CAMERA_NAME = os.environ.get("STREAM_CAMERA", "Opal Composer")
+
+
+def friend_audio_item(item_id: int):
+    # Parked just off-canvas: invisible on stream, but visible to OBS so the friend's voice stays in the mix.
+    return scene_item("Friend Camera", item_id, 1920, 0, 960, 540)
 
 
 def find_camera_id(name: str) -> str:
@@ -311,17 +295,31 @@ source_names = [
     "Stream Mic",
     "Desktop Audio",
     "Featured Chat Popup",
+    "Friend Camera",
     "Step Away Card",
     "_Corner Cam",
     "1 - Camera Only",
     "2 - Brave + Cam",
     "3 - T3 Code + Cam",
     "4 - Terminal + Cam",
-    "5 - Step Away (Muted)",
+    "5 - Friend + Cam",
+    "6 - Step Away (Muted)",
 ]
 source_uuids = {name: make_uuid() for name in source_names}
 
 ssn_featured_url = f"https://socialstream.ninja/featured.html?session={meta['ssn_session']}&onlyfrom=twitch"
+
+vdo_friend, vdo_host, vdo_password = meta["vdo_friend_id"], meta["vdo_host_id"], meta["vdo_password"]
+friend_view_url = f"https://vdo.ninja/?view={vdo_friend}&password={vdo_password}&cleanoutput&videobitrate=4000"
+friend_links_path = os.path.join(ASSETS_DIR, "friend-links.txt")
+with open(friend_links_path, "w") as f:
+    f.write(
+        "Send to your friend (camera + mic, and they hear you):\n"
+        f"https://vdo.ninja/?push={vdo_friend}&view={vdo_host}&password={vdo_password}&webcam&label=Friend\n\n"
+        "Open yourself in your normal browser, leave the tab open (sends your mic to them):\n"
+        f"https://vdo.ninja/?push={vdo_host}&password={vdo_password}&miconly&label=Host\n"
+    )
+os.chmod(friend_links_path, 0o600)
 
 sources = [
     {
@@ -556,6 +554,38 @@ sources = [
     },
     {
         "prev_ver": 536870914,
+        "name": "Friend Camera",
+        "uuid": source_uuids["Friend Camera"],
+        "id": "browser_source",
+        "versioned_id": "browser_source",
+        "settings": {
+            "url": friend_view_url,
+            "width": 1920,
+            "height": 1080,
+            "fps": 30,
+            "reroute_audio": True,
+            "restart_when_active": False,
+            "shutdown": False,
+        },
+        "mixers": 255,
+        "sync": 0,
+        "flags": 0,
+        "volume": 1.0,
+        "balance": 0.5,
+        "enabled": True,
+        "muted": False,
+        "push-to-mute": False,
+        "push-to-mute-delay": 0,
+        "push-to-talk": False,
+        "push-to-talk-delay": 0,
+        "hotkeys": {},
+        "deinterlace_mode": 0,
+        "deinterlace_field_order": 0,
+        "monitoring_type": 2,
+        "private_settings": {},
+    },
+    {
+        "prev_ver": 536870914,
         "name": "Step Away Card",
         "uuid": source_uuids["Step Away Card"],
         "id": "browser_source",
@@ -652,13 +682,14 @@ sources = [
         "id": "scene",
         "versioned_id": "scene",
         "settings": {
-            "id_counter": 5,
+            "id_counter": 6,
             "custom_size": False,
             "items": [
                 scene_item("Stream Mic", 1),
                 scene_item("Desktop Audio", 2),
                 scene_item("Opal Composer Camera", 3, 0, 0, 1920, 1080),
                 scene_item("Featured Chat Popup", 4, 0, 0, 1920, 1080),
+                friend_audio_item(5),
             ],
         },
         "mixers": 0,
@@ -686,7 +717,7 @@ sources = [
         "id": "scene",
         "versioned_id": "scene",
         "settings": {
-            "id_counter": 6,
+            "id_counter": 7,
             "custom_size": False,
             "items": [
                 scene_item("Stream Mic", 1),
@@ -694,6 +725,7 @@ sources = [
                 scene_item("Brave Stream Browser", 3, 0, 0, 1920, 1080),
                 scene_item("_Corner Cam", 4, 1464, 808, 424, 239),
                 scene_item("Featured Chat Popup", 5, 0, 0, 1920, 1080),
+                friend_audio_item(6),
             ],
         },
         "mixers": 0,
@@ -721,7 +753,7 @@ sources = [
         "id": "scene",
         "versioned_id": "scene",
         "settings": {
-            "id_counter": 6,
+            "id_counter": 7,
             "custom_size": False,
             "items": [
                 scene_item("Stream Mic", 1),
@@ -729,6 +761,7 @@ sources = [
                 scene_item("T3 Code Window", 3, 0, 0, 1920, 1080),
                 scene_item("_Corner Cam", 4, 1464, 808, 424, 239),
                 scene_item("Featured Chat Popup", 5, 0, 0, 1920, 1080),
+                friend_audio_item(6),
             ],
         },
         "mixers": 0,
@@ -756,13 +789,49 @@ sources = [
         "id": "scene",
         "versioned_id": "scene",
         "settings": {
-            "id_counter": 6,
+            "id_counter": 7,
             "custom_size": False,
             "items": [
                 scene_item("Stream Mic", 1),
                 scene_item("Desktop Audio", 2),
                 scene_item("Ghostty Terminal", 3, 0, 0, 1920, 1080),
                 scene_item("_Corner Cam", 4, 1464, 808, 424, 239),
+                scene_item("Featured Chat Popup", 5, 0, 0, 1920, 1080),
+                friend_audio_item(6),
+            ],
+        },
+        "mixers": 0,
+        "sync": 0,
+        "flags": 0,
+        "volume": 1.0,
+        "balance": 0.5,
+        "enabled": True,
+        "muted": False,
+        "push-to-mute": False,
+        "push-to-mute-delay": 0,
+        "push-to-talk": False,
+        "push-to-talk-delay": 0,
+        "hotkeys": {},
+        "deinterlace_mode": 0,
+        "deinterlace_field_order": 0,
+        "monitoring_type": 0,
+        "private_settings": {},
+    },
+    # Scene 5: Friend + Cam - side-by-side with a VDO.Ninja guest
+    {
+        "prev_ver": 536870914,
+        "name": "5 - Friend + Cam",
+        "uuid": source_uuids["5 - Friend + Cam"],
+        "id": "scene",
+        "versioned_id": "scene",
+        "settings": {
+            "id_counter": 6,
+            "custom_size": False,
+            "items": [
+                scene_item("Stream Mic", 1),
+                scene_item("Desktop Audio", 2),
+                scene_item("Opal Composer Camera", 3, 24, 280, 924, 520),
+                scene_item("Friend Camera", 4, 972, 280, 924, 520),
                 scene_item("Featured Chat Popup", 5, 0, 0, 1920, 1080),
             ],
         },
@@ -783,11 +852,11 @@ sources = [
         "monitoring_type": 0,
         "private_settings": {},
     },
-    # Scene 5: Step Away (Muted) - Intentionally has NO Stream Mic or Desktop Audio source!
+    # Scene 6: Step Away (Muted) - Intentionally has NO Stream Mic, Desktop Audio or Friend Camera source!
     {
         "prev_ver": 536870914,
-        "name": "5 - Step Away (Muted)",
-        "uuid": source_uuids["5 - Step Away (Muted)"],
+        "name": "6 - Step Away (Muted)",
+        "uuid": source_uuids["6 - Step Away (Muted)"],
         "id": "scene",
         "versioned_id": "scene",
         "settings": {
@@ -824,7 +893,8 @@ scene_collection = {
         {"name": "2 - Brave + Cam"},
         {"name": "3 - T3 Code + Cam"},
         {"name": "4 - Terminal + Cam"},
-        {"name": "5 - Step Away (Muted)"},
+        {"name": "5 - Friend + Cam"},
+        {"name": "6 - Step Away (Muted)"},
         {"name": "_Corner Cam"},
     ],
     "name": "Stream Setup",
@@ -850,3 +920,4 @@ with open(os.path.join(SCENES_DIR, "Stream_Setup.json"), "w") as f:
     json.dump(scene_collection, f, indent=2)
 
 print(f"OBS configured. WebSocket on port {meta['ws_port']}; credentials in {meta_path}")
+print(f"Friend links in {friend_links_path}. Add YouTube/X outputs in the Aitum Multistream dock.")
