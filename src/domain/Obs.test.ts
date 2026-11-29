@@ -62,13 +62,22 @@ describe("pickReplacementCamera", () => {
 describe("describeScene", () => {
   it("drops the number prefix and picks an icon by name", () => {
     assert.deepStrictEqual(
-      ["1 - Camera Only", "5 - Friend + Cam", "6 - Step Away (Muted)", "Intro"].map((name) => {
+      [
+        "1 - Me + Friend",
+        "2 - Cams + Brave",
+        "3 - Cams + T3 Code + Brave",
+        "4 - Cams + Ghostty + Brave",
+        "5 - Step Away (Muted)",
+        "Intro"
+      ].map((name) => {
         const { icon, title, isAway } = describeScene(name)
         return { icon, title, isAway }
       }),
       [
-        { icon: "camera", title: "Camera Only", isAway: false },
-        { icon: "guest", title: "Friend + Cam", isAway: false },
+        { icon: "guest", title: "Me + Friend", isAway: false },
+        { icon: "browser", title: "Cams + Brave", isAway: false },
+        { icon: "code", title: "Cams + T3 Code + Brave", isAway: false },
+        { icon: "terminal", title: "Cams + Ghostty + Brave", isAway: false },
         { icon: "away", title: "Step Away (Muted)", isAway: true },
         { icon: "scene", title: "Intro", isAway: false }
       ]
@@ -90,8 +99,8 @@ describe("formatStreamClock", () => {
 describe("applyObsEvent", () => {
   const synced = applyObsEvent(offlineObsState, ObsEvent.Synced({
     snapshot: {
-      scenes: [{ sceneName: "1 - Camera Only" }],
-      currentScene: "1 - Camera Only",
+      scenes: [{ sceneName: "1 - Me + Friend" }],
+      currentScene: "1 - Me + Friend",
       micMuted: false,
       desktopMuted: true,
       streaming: true,
@@ -106,8 +115,8 @@ describe("applyObsEvent", () => {
   })
 
   it("follows scene, mute and stream events", () => {
-    const scene = applyObsEvent(synced, ObsEvent.ProgramSceneChanged({ sceneName: "2 - Brave + Cam" }), 0)
-    assert.strictEqual(scene.currentScene, "2 - Brave + Cam")
+    const scene = applyObsEvent(synced, ObsEvent.ProgramSceneChanged({ sceneName: "2 - Cams + Brave" }), 0)
+    assert.strictEqual(scene.currentScene, "2 - Cams + Brave")
     assert.isTrue(applyObsEvent(synced, ObsEvent.InputMuteChanged({ inputName: "Stream Mic", muted: true }), 0).micMuted)
     assert.isFalse(applyObsEvent(synced, ObsEvent.InputMuteChanged({ inputName: "Desktop Audio", muted: false }), 0).desktopMuted)
     assert.strictEqual(applyObsEvent(synced, ObsEvent.InputMuteChanged({ inputName: "Other", muted: true }), 0), synced)

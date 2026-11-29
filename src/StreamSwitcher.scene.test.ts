@@ -29,7 +29,7 @@ describe("StreamSwitcher (HtmlScene)", () => {
     Effect.gen(function*() {
       const s = yield* connected
       s.expect(Locator.text("_Corner Cam")).toBeAbsent()
-      s.click(button(/Brave \+ Cam/))
+      s.click(button(/Cams \+ Brave/))
         .expectExact(SwitchScene)
         .resolve(SwitchScene, Component.noop)
     }))

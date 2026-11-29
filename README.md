@@ -47,7 +47,7 @@ pnpm build:app   # Build Effect UI bundle + compile & sign /Applications/Stream 
 
 ## OBS setup
 
-`obs/configure_obs.py` writes a complete OBS setup: a 1080p60 profile streaming to Twitch (key left blank), six scenes with a rounded corner cam, a Friend + Cam scene, the Step Away card, and obs-websocket with a generated password. **It overwrites your current OBS profile and scene collection**, so quit OBS first. Add extra destinations like YouTube or X as outputs in the Aitum Multistream dock; they share the main encode.
+`obs/configure_obs.py` writes a complete OBS setup: a 1080p60 profile streaming to Twitch (key left blank), five scenes (Me + Friend; Cams + Brave; Cams + T3 Code + Brave; Cams + Ghostty + Brave; Step Away), a Social Stream chat overlay, and obs-websocket with a generated password. "Cams" means your rounded corner cam with a friend's stacked above it. **It overwrites your current OBS profile and scene collection**, so quit OBS first. Add extra destinations like YouTube or X as outputs in the Aitum Multistream dock; they share the main encode.
 
 ```sh
 STREAM_CAMERA="Opal Composer" python3 obs/configure_obs.py
@@ -55,7 +55,11 @@ STREAM_CAMERA="Opal Composer" python3 obs/configure_obs.py
 
 Credentials are stored in `~/Library/Application Support/obs-studio/stream-assets/local-credentials.json` and never leave the machine.
 
+### Chat overlay
+
+The overlay shows chat messages you feature from [Social Stream Ninja](https://socialstream.ninja). The script writes the session ID and a chat dock link to `stream-assets/chat-links.txt`: set that session ID in the Social Stream app, connect your platforms' chats there, then click any message in the dock to pop it up on stream.
+
 ### Streaming with a friend
 
-A guest joins through [VDO.Ninja](https://vdo.ninja), peer to peer with no accounts. The script writes two private links to `stream-assets/friend-links.txt`: send the first to your friend, and open the second yourself in a normal browser tab so they can hear you. Once they join, their camera sits in a rounded corner above yours in every scene except Step Away, and next to yours in Friend + Cam; until then the corner is empty and invisible. Their voice is monitored to your output, so both of you should wear headphones.
+A guest joins through [VDO.Ninja](https://vdo.ninja), peer to peer with no accounts. The script writes two private links to `stream-assets/friend-links.txt`: send the first to your friend, and open the second yourself in a normal browser tab so they can hear you. Once they join, their camera sits in a rounded corner above yours in every Cams scene, and next to yours in Me + Friend; until then their spot is empty and invisible. Their voice is monitored to your output, so both of you should wear headphones.
 

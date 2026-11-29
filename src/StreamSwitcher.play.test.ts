@@ -17,7 +17,7 @@ const mount = HtmlPlay.make(StreamSwitcher, { initialPinned: false })
 
 const connected = Effect.gen(function*() {
   const play = yield* mount
-  yield* play.expect(scene(/Camera Only/)).toExist()
+  yield* play.expect(scene(/Me \+ Friend/)).toExist()
   return play
 })
 
@@ -26,10 +26,10 @@ it.layer(Layer.mergeAll(TestHost.layer(), FakePlatform), { buildPerTest: true })
     Effect.gen(function*() {
       const play = yield* connected
       yield* play.expect(Locator.text("OBS connected")).toExist()
-      yield* play.expect(onAir(/Camera Only/)).toExist()
+      yield* play.expect(onAir(/Me \+ Friend/)).toExist()
       yield* play.expect(Locator.text("_Corner Cam")).toBeAbsent()
       const text = play.root.text()
-      const order = ["Camera Only", "Brave + Cam", "Terminal + Cam", "Step Away (Muted)"].map((t) => text.indexOf(t))
+      const order = ["Me + Friend", "Cams + Brave", "Cams + Ghostty + Brave", "Step Away (Muted)"].map((t) => text.indexOf(t))
       assert.deepStrictEqual(order, [...order].sort((a, b) => a - b))
       assert.isFalse(order.includes(-1))
     }))
@@ -53,10 +53,10 @@ it.layer(Layer.mergeAll(TestHost.layer(), FakePlatform), { buildPerTest: true })
     Effect.gen(function*() {
       const play = yield* connected
       const obs = yield* FakeObs
-      yield* play.click(scene(/Brave \+ Cam/))
-      assert.strictEqual(obs.snapshot.currentScene, "2 - Brave + Cam")
-      yield* play.expect(onAir(/Brave \+ Cam/)).toExist()
-      yield* play.expect(onAir(/Camera Only/)).toBeAbsent()
+      yield* play.click(scene(/Cams \+ Brave/))
+      assert.strictEqual(obs.snapshot.currentScene, "2 - Cams + Brave")
+      yield* play.expect(onAir(/Cams \+ Brave/)).toExist()
+      yield* play.expect(onAir(/Me \+ Friend/)).toBeAbsent()
     }))
 
   it.effect("locks the mic on Step Away and unlocks it on the way back", () =>
@@ -67,7 +67,7 @@ it.layer(Layer.mergeAll(TestHost.layer(), FakePlatform), { buildPerTest: true })
       yield* play.click(scene(/Step Away/))
       yield* play.expect(button(/Mic off \(away\)/)).toBeDisabled()
 
-      yield* play.click(scene(/Camera Only/))
+      yield* play.click(scene(/Me \+ Friend/))
       yield* play.click(button(/Mic live/))
       yield* play.expect(button(/Mic muted/)).toExist()
       assert.isTrue(obs.snapshot.micMuted)
@@ -117,14 +117,14 @@ it.layer(Layer.mergeAll(TestHost.layer(), FakePlatform), { buildPerTest: true })
       const play = yield* connected
       const obs = yield* FakeObs
 
-      obs.failNextCommand = "No source was found by the name of 2 - Brave + Cam"
-      yield* play.click(scene(/Brave \+ Cam/))
+      obs.failNextCommand = "No source was found by the name of 2 - Cams + Brave"
+      yield* play.click(scene(/Cams \+ Brave/))
       yield* play.expect(alert).toHaveText(/No source was found/)
-      yield* play.expect(onAir(/Camera Only/)).toExist()
+      yield* play.expect(onAir(/Me \+ Friend/)).toExist()
 
-      yield* play.click(scene(/Brave \+ Cam/))
+      yield* play.click(scene(/Cams \+ Brave/))
       yield* play.expect(alert).toBeAbsent()
-      yield* play.expect(onAir(/Brave \+ Cam/)).toExist()
+      yield* play.expect(onAir(/Cams \+ Brave/)).toExist()
     }))
 
   it.effect("relinks a capture whose window was closed and reopened", () =>
@@ -167,7 +167,7 @@ it.layer(Layer.mergeAll(TestHost.layer(), FakePlatform), { buildPerTest: true })
 
       obs.start()
       yield* TestClock.adjust("1800 millis")
-      yield* play.expect(scene(/Camera Only/)).toExist()
+      yield* play.expect(scene(/Me \+ Friend/)).toExist()
       yield* play.expect(button("Go Live")).toExist()
       yield* play.expect(clock).toHaveText("00:00:00")
     }))

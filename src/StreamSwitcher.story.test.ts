@@ -42,8 +42,8 @@ describe("StreamSwitcher (Story)", () => {
   it.effect("switches scenes through SwitchScene", () =>
     Effect.gen(function*() {
       const s = yield* connected
-      s.send(StreamSwitcherMessage.ClickedScene({ sceneName: "2 - Brave + Cam" })).expectExact(SwitchScene)
-      assert.deepStrictEqual(s.pending[0]?.command.args, { sceneName: "2 - Brave + Cam" })
+      s.send(StreamSwitcherMessage.ClickedScene({ sceneName: "2 - Cams + Brave" })).expectExact(SwitchScene)
+      assert.deepStrictEqual(s.pending[0]?.command.args, { sceneName: "2 - Cams + Brave" })
       s.resolve(SwitchScene, Component.noop)
     }))
 
@@ -130,12 +130,12 @@ describe("StreamSwitcher (Story)", () => {
   it.effect("shows a failed scene switch until the next click", () =>
     Effect.gen(function*() {
       const s = yield* connected
-      s.send(StreamSwitcherMessage.ClickedScene({ sceneName: "2 - Brave + Cam" }))
+      s.send(StreamSwitcherMessage.ClickedScene({ sceneName: "2 - Cams + Brave" }))
         .expectExact(SwitchScene)
         .resolve(SwitchScene, StreamSwitcherMessage.FailedSwitchScene({ reason: "boom" }))
       assert.strictEqual(s.model.error, "boom")
 
-      s.send(StreamSwitcherMessage.ClickedScene({ sceneName: "2 - Brave + Cam" }))
+      s.send(StreamSwitcherMessage.ClickedScene({ sceneName: "2 - Cams + Brave" }))
       assert.isNull(s.model.error)
       s.expectExact(SwitchScene).resolve(SwitchScene, Component.noop)
     }))

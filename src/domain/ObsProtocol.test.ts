@@ -45,8 +45,8 @@ describe("decodeFrame", () => {
 describe("decodeEvent", () => {
   it("maps the events the switcher follows", () => {
     assert.deepStrictEqual(
-      decodeEvent("CurrentProgramSceneChanged", { sceneName: "2 - Brave + Cam", sceneUuid: "u" }),
-      Option.some(ObsEvent.ProgramSceneChanged({ sceneName: "2 - Brave + Cam" }))
+      decodeEvent("CurrentProgramSceneChanged", { sceneName: "2 - Cams + Brave", sceneUuid: "u" }),
+      Option.some(ObsEvent.ProgramSceneChanged({ sceneName: "2 - Cams + Brave" }))
     )
     assert.deepStrictEqual(
       decodeEvent("InputMuteStateChanged", { inputName: "Stream Mic", inputMuted: true }),

@@ -14,13 +14,13 @@ import { ObsConnection } from "../obs/services/ObsClient.ts"
 
 export const sampleSnapshot: ObsSnapshot = {
   scenes: [
-    { sceneName: "1 - Camera Only" },
-    { sceneName: "2 - Brave + Cam" },
-    { sceneName: "4 - Terminal + Cam" },
+    { sceneName: "1 - Me + Friend" },
+    { sceneName: "2 - Cams + Brave" },
+    { sceneName: "4 - Cams + Ghostty + Brave" },
     { sceneName: "5 - Step Away (Muted)" },
     { sceneName: "_Corner Cam" }
   ],
-  currentScene: "1 - Camera Only",
+  currentScene: "1 - Me + Friend",
   micMuted: false,
   desktopMuted: true,
   streaming: false,

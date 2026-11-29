@@ -220,7 +220,7 @@ with open(os.path.join(WS_CFG_DIR, "config.json"), "w") as f:
         indent=2,
     )
 
-# 7. Build the 6-scene OBS Scene Collection (plus _Corner Cam rounded helper)
+# 7. Build the OBS Scene Collection sources (scenes themselves are laid out in step 8)
 def make_uuid() -> str:
     return str(uuid.uuid4())
 
@@ -295,16 +295,24 @@ source_names = [
     "Step Away Card",
     "_Corner Cam",
     "_Friend Corner",
-    "1 - Camera Only",
-    "2 - Brave + Cam",
-    "3 - T3 Code + Cam",
-    "4 - Terminal + Cam",
-    "5 - Friend + Cam",
-    "6 - Step Away (Muted)",
+    "1 - Me + Friend",
+    "2 - Cams + Brave",
+    "3 - Cams + T3 Code + Brave",
+    "4 - Cams + Ghostty + Brave",
+    "5 - Step Away (Muted)",
 ]
 source_uuids = {name: make_uuid() for name in source_names}
 
-ssn_featured_url = f"https://socialstream.ninja/featured.html?session={meta['ssn_session']}&onlyfrom=twitch"
+ssn_featured_url = f"https://socialstream.ninja/featured.html?session={meta['ssn_session']}"
+chat_links_path = os.path.join(ASSETS_DIR, "chat-links.txt")
+with open(chat_links_path, "w") as f:
+    f.write(
+        "Social Stream session ID (set this in the Social Stream app):\n"
+        f"{meta['ssn_session']}\n\n"
+        "Chat dock (see every message, click one to feature it on stream):\n"
+        f"https://socialstream.ninja/dock.html?session={meta['ssn_session']}\n"
+    )
+os.chmod(chat_links_path, 0o600)
 
 vdo_friend, vdo_host, vdo_password = meta["vdo_friend_id"], meta["vdo_host_id"], meta["vdo_password"]
 friend_view_url = f"https://vdo.ninja/?view={vdo_friend}&password={vdo_password}&cleanoutput&videobitrate=4000"
@@ -671,215 +679,6 @@ sources = [
             }
         ],
     },
-    # Scene 1: Camera Only
-    {
-        "prev_ver": 536870914,
-        "name": "1 - Camera Only",
-        "uuid": source_uuids["1 - Camera Only"],
-        "id": "scene",
-        "versioned_id": "scene",
-        "settings": {
-            "id_counter": 6,
-            "custom_size": False,
-            "items": [
-                scene_item("Stream Mic", 1),
-                scene_item("Desktop Audio", 2),
-                scene_item("Opal Composer Camera", 3, 0, 0, 1920, 1080),
-                scene_item("_Friend Corner", 4, 1464, 808, 424, 239),
-                scene_item("Featured Chat Popup", 5, 0, 0, 1920, 1080),
-            ],
-        },
-        "mixers": 0,
-        "sync": 0,
-        "flags": 0,
-        "volume": 1.0,
-        "balance": 0.5,
-        "enabled": True,
-        "muted": False,
-        "push-to-mute": False,
-        "push-to-mute-delay": 0,
-        "push-to-talk": False,
-        "push-to-talk-delay": 0,
-        "hotkeys": {},
-        "deinterlace_mode": 0,
-        "deinterlace_field_order": 0,
-        "monitoring_type": 0,
-        "private_settings": {},
-    },
-    # Scene 2: Brave + Cam
-    {
-        "prev_ver": 536870914,
-        "name": "2 - Brave + Cam",
-        "uuid": source_uuids["2 - Brave + Cam"],
-        "id": "scene",
-        "versioned_id": "scene",
-        "settings": {
-            "id_counter": 7,
-            "custom_size": False,
-            "items": [
-                scene_item("Stream Mic", 1),
-                scene_item("Desktop Audio", 2),
-                scene_item("Brave Stream Browser", 3, 0, 0, 1920, 1080),
-                scene_item("_Corner Cam", 4, 1464, 808, 424, 239),
-                scene_item("_Friend Corner", 5, 1464, 553, 424, 239),
-                scene_item("Featured Chat Popup", 6, 0, 0, 1920, 1080),
-            ],
-        },
-        "mixers": 0,
-        "sync": 0,
-        "flags": 0,
-        "volume": 1.0,
-        "balance": 0.5,
-        "enabled": True,
-        "muted": False,
-        "push-to-mute": False,
-        "push-to-mute-delay": 0,
-        "push-to-talk": False,
-        "push-to-talk-delay": 0,
-        "hotkeys": {},
-        "deinterlace_mode": 0,
-        "deinterlace_field_order": 0,
-        "monitoring_type": 0,
-        "private_settings": {},
-    },
-    # Scene 3: T3 Code + Cam
-    {
-        "prev_ver": 536870914,
-        "name": "3 - T3 Code + Cam",
-        "uuid": source_uuids["3 - T3 Code + Cam"],
-        "id": "scene",
-        "versioned_id": "scene",
-        "settings": {
-            "id_counter": 7,
-            "custom_size": False,
-            "items": [
-                scene_item("Stream Mic", 1),
-                scene_item("Desktop Audio", 2),
-                scene_item("T3 Code Window", 3, 0, 0, 1920, 1080),
-                scene_item("_Corner Cam", 4, 1464, 808, 424, 239),
-                scene_item("_Friend Corner", 5, 1464, 553, 424, 239),
-                scene_item("Featured Chat Popup", 6, 0, 0, 1920, 1080),
-            ],
-        },
-        "mixers": 0,
-        "sync": 0,
-        "flags": 0,
-        "volume": 1.0,
-        "balance": 0.5,
-        "enabled": True,
-        "muted": False,
-        "push-to-mute": False,
-        "push-to-mute-delay": 0,
-        "push-to-talk": False,
-        "push-to-talk-delay": 0,
-        "hotkeys": {},
-        "deinterlace_mode": 0,
-        "deinterlace_field_order": 0,
-        "monitoring_type": 0,
-        "private_settings": {},
-    },
-    # Scene 4: Terminal + Cam
-    {
-        "prev_ver": 536870914,
-        "name": "4 - Terminal + Cam",
-        "uuid": source_uuids["4 - Terminal + Cam"],
-        "id": "scene",
-        "versioned_id": "scene",
-        "settings": {
-            "id_counter": 7,
-            "custom_size": False,
-            "items": [
-                scene_item("Stream Mic", 1),
-                scene_item("Desktop Audio", 2),
-                scene_item("Ghostty Terminal", 3, 0, 0, 1920, 1080),
-                scene_item("_Corner Cam", 4, 1464, 808, 424, 239),
-                scene_item("_Friend Corner", 5, 1464, 553, 424, 239),
-                scene_item("Featured Chat Popup", 6, 0, 0, 1920, 1080),
-            ],
-        },
-        "mixers": 0,
-        "sync": 0,
-        "flags": 0,
-        "volume": 1.0,
-        "balance": 0.5,
-        "enabled": True,
-        "muted": False,
-        "push-to-mute": False,
-        "push-to-mute-delay": 0,
-        "push-to-talk": False,
-        "push-to-talk-delay": 0,
-        "hotkeys": {},
-        "deinterlace_mode": 0,
-        "deinterlace_field_order": 0,
-        "monitoring_type": 0,
-        "private_settings": {},
-    },
-    # Scene 5: Friend + Cam - side-by-side with a VDO.Ninja guest
-    {
-        "prev_ver": 536870914,
-        "name": "5 - Friend + Cam",
-        "uuid": source_uuids["5 - Friend + Cam"],
-        "id": "scene",
-        "versioned_id": "scene",
-        "settings": {
-            "id_counter": 6,
-            "custom_size": False,
-            "items": [
-                scene_item("Stream Mic", 1),
-                scene_item("Desktop Audio", 2),
-                scene_item("Opal Composer Camera", 3, 24, 280, 924, 520),
-                scene_item("Friend Camera", 4, 972, 280, 924, 520),
-                scene_item("Featured Chat Popup", 5, 0, 0, 1920, 1080),
-            ],
-        },
-        "mixers": 0,
-        "sync": 0,
-        "flags": 0,
-        "volume": 1.0,
-        "balance": 0.5,
-        "enabled": True,
-        "muted": False,
-        "push-to-mute": False,
-        "push-to-mute-delay": 0,
-        "push-to-talk": False,
-        "push-to-talk-delay": 0,
-        "hotkeys": {},
-        "deinterlace_mode": 0,
-        "deinterlace_field_order": 0,
-        "monitoring_type": 0,
-        "private_settings": {},
-    },
-    # Scene 6: Step Away (Muted) - Intentionally has NO Stream Mic, Desktop Audio or Friend Camera source!
-    {
-        "prev_ver": 536870914,
-        "name": "6 - Step Away (Muted)",
-        "uuid": source_uuids["6 - Step Away (Muted)"],
-        "id": "scene",
-        "versioned_id": "scene",
-        "settings": {
-            "id_counter": 2,
-            "custom_size": False,
-            "items": [
-                scene_item("Step Away Card", 1, 0, 0, 1920, 1080),
-            ],
-        },
-        "mixers": 0,
-        "sync": 0,
-        "flags": 0,
-        "volume": 1.0,
-        "balance": 0.5,
-        "enabled": True,
-        "muted": False,
-        "push-to-mute": False,
-        "push-to-mute-delay": 0,
-        "push-to-talk": False,
-        "push-to-talk-delay": 0,
-        "hotkeys": {},
-        "deinterlace_mode": 0,
-        "deinterlace_field_order": 0,
-        "monitoring_type": 0,
-        "private_settings": {},
-    },
 ]
 
 # The friend's corner cam is a copy of _Corner Cam (same rounded mask) around Friend Camera.
@@ -893,19 +692,65 @@ for f in friend_corner["filters"]:
     f["uuid"] = make_uuid()
 sources.insert(corner_index + 1, friend_corner)
 
+# 8. Scenes. Cams are the two rounded corner scenes; "Cams" scenes stack them bottom right.
+FULL = (0, 0, 1920, 1080)
+ME, FRIEND = (1464, 808, 424, 239), (1464, 553, 424, 239)
+AUDIO = [("Stream Mic", FULL), ("Desktop Audio", FULL)]
+CAMS = [("_Corner Cam", ME), ("_Friend Corner", FRIEND)]
+CHAT = [("Featured Chat Popup", FULL)]
+
+
+def beside_brave(window: str):
+    return AUDIO + [(window, (0, 0, 960, 1080)), ("Brave Stream Browser", (960, 0, 960, 1080))] + CAMS + CHAT
+
+
+SCENES = [
+    ("1 - Me + Friend", AUDIO + [("_Corner Cam", (24, 280, 924, 520)), ("_Friend Corner", (972, 280, 924, 520))] + CHAT),
+    ("2 - Cams + Brave", AUDIO + [("Brave Stream Browser", FULL)] + CAMS + CHAT),
+    ("3 - Cams + T3 Code + Brave", beside_brave("T3 Code Window")),
+    ("4 - Cams + Ghostty + Brave", beside_brave("Ghostty Terminal")),
+    # Step Away intentionally has no mic, desktop audio or friend, so it is guaranteed silent.
+    ("5 - Step Away (Muted)", [("Step Away Card", FULL)]),
+]
+
+
+def scene_source(name: str, layout) -> dict:
+    return {
+        "prev_ver": 536870914,
+        "name": name,
+        "uuid": source_uuids[name],
+        "id": "scene",
+        "versioned_id": "scene",
+        "settings": {
+            "id_counter": len(layout) + 1,
+            "custom_size": False,
+            "items": [scene_item(source, i + 1, *box) for i, (source, box) in enumerate(layout)],
+        },
+        "mixers": 0,
+        "sync": 0,
+        "flags": 0,
+        "volume": 1.0,
+        "balance": 0.5,
+        "enabled": True,
+        "muted": False,
+        "push-to-mute": False,
+        "push-to-mute-delay": 0,
+        "push-to-talk": False,
+        "push-to-talk-delay": 0,
+        "hotkeys": {},
+        "deinterlace_mode": 0,
+        "deinterlace_field_order": 0,
+        "monitoring_type": 0,
+        "private_settings": {},
+    }
+
+
+sources.extend(scene_source(name, layout) for name, layout in SCENES)
+
 scene_collection = {
-    "current_scene": "1 - Camera Only",
-    "current_program_scene": "1 - Camera Only",
-    "scene_order": [
-        {"name": "1 - Camera Only"},
-        {"name": "2 - Brave + Cam"},
-        {"name": "3 - T3 Code + Cam"},
-        {"name": "4 - Terminal + Cam"},
-        {"name": "5 - Friend + Cam"},
-        {"name": "6 - Step Away (Muted)"},
-        {"name": "_Corner Cam"},
-        {"name": "_Friend Corner"},
-    ],
+    "current_scene": "2 - Cams + Brave",
+    "current_program_scene": "2 - Cams + Brave",
+    "scene_order": [{"name": name} for name, _ in SCENES] + [{"name": "_Corner Cam"}, {"name": "_Friend Corner"}],
     "name": "Stream Setup",
     "sources": sources,
     "groups": [],
@@ -929,4 +774,4 @@ with open(os.path.join(SCENES_DIR, "Stream_Setup.json"), "w") as f:
     json.dump(scene_collection, f, indent=2)
 
 print(f"OBS configured. WebSocket on port {meta['ws_port']}; credentials in {meta_path}")
-print(f"Friend links in {friend_links_path}. Add YouTube/X outputs in the Aitum Multistream dock.")
+print(f"Chat links in {chat_links_path}. Friend links in {friend_links_path}. Add YouTube/X outputs in the Aitum Multistream dock.")

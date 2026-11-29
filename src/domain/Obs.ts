@@ -96,26 +96,22 @@ export const isAwayScene = (sceneName: string): boolean => {
 
 export const describeScene = (sceneName: string): SceneMeta => {
   const lower = sceneName.toLowerCase()
+  const has = (...words: ReadonlyArray<string>) => words.some((word) => lower.includes(word))
   const title = sceneName.replace(/^\d+\s*-\s*/, "")
-  if (lower.includes("camera only")) {
-    return { icon: "camera", title, subtitle: "Safe fullscreen camera", isAway: false }
-  }
-  if (lower.includes("brave")) {
-    return { icon: "browser", title, subtitle: "Stream browser + corner cam", isAway: false }
-  }
-  if (lower.includes("t3 code") || lower.includes("code")) {
-    return { icon: "code", title, subtitle: "Code editor + corner cam", isAway: false }
-  }
-  if (lower.includes("terminal") || lower.includes("ghostty")) {
-    return { icon: "terminal", title, subtitle: "Ghostty + corner cam", isAway: false }
-  }
-  if (lower.includes("friend") || lower.includes("guest")) {
-    return { icon: "guest", title, subtitle: "Side by side with a guest", isAway: false }
-  }
+  const scene = (icon: SceneIcon, subtitle: string): SceneMeta => ({ icon, title, subtitle, isAway: false })
   if (isAwayScene(sceneName)) {
     return { icon: "away", title, subtitle: "Paused card · Mic disconnected", isAway: true }
   }
-  return { icon: "scene", title, subtitle: "OBS Scene", isAway: false }
+  if (has("terminal", "ghostty")) {
+    return scene("terminal", has("brave") ? "Ghostty and Brave side by side" : "Ghostty full screen")
+  }
+  if (has("code")) {
+    return scene("code", has("brave") ? "T3 Code and Brave side by side" : "T3 Code full screen")
+  }
+  if (has("brave")) return scene("browser", "Stream browser full screen")
+  if (has("friend", "guest")) return scene("guest", "Both cameras side by side")
+  if (has("camera only")) return scene("camera", "Safe fullscreen camera")
+  return scene("scene", "OBS Scene")
 }
 
 export interface WindowCaptureSource {
