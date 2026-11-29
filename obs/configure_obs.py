@@ -321,8 +321,8 @@ with open(friend_links_path, "w") as f:
     f.write(
         "Send to your friend (camera + mic, and they hear you):\n"
         f"https://vdo.ninja/?push={vdo_friend}&view={vdo_host}&password={vdo_password}&webcam&label=Friend\n\n"
-        "Open yourself in your normal browser, leave the tab open (sends your mic to them):\n"
-        f"https://vdo.ninja/?push={vdo_host}&password={vdo_password}&miconly&label=Host\n"
+        "Open yourself in a browser window that is NOT on stream, leave the tab open (sends your camera + mic to them):\n"
+        f"https://vdo.ninja/?push={vdo_host}&password={vdo_password}&webcam&label=Host\n"
     )
 os.chmod(friend_links_path, 0o600)
 

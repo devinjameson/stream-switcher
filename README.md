@@ -61,5 +61,5 @@ The overlay shows chat messages you feature from [Social Stream Ninja](https://s
 
 ### Streaming with a friend
 
-A guest joins through [VDO.Ninja](https://vdo.ninja), peer to peer with no accounts. The script writes two private links to `stream-assets/friend-links.txt`: send the first to your friend, and open the second yourself in a normal browser tab so they can hear you. Once they join, their camera sits in a rounded corner above yours in every Cams scene, and next to yours in Me + Friend; until then their spot is empty and invisible. Their voice is monitored to your output, so both of you should wear headphones.
+A guest joins through [VDO.Ninja](https://vdo.ninja), peer to peer with no accounts. The script writes two private links to `stream-assets/friend-links.txt`: send the first to your friend, and open the second yourself in a browser window that isn't on stream so they can see and hear you. Once they join, their camera sits in a rounded corner above yours in every Cams scene, and next to yours in Me + Friend; until then their spot is empty and invisible. Their voice is monitored to your output, so both of you should wear headphones.
 
