@@ -11,7 +11,7 @@ Designed to sit in the corner of a non-streaming display so you can click scenes
 * **Live OBS WebSocket v5 sync** — auto-reads port & password directly from `~/Library/Application Support/obs-studio/plugin_config/obs-websocket/config.json` and auto-reconnects if OBS restarts.
 * **1-click scene switching** — dynamically lists OBS scenes (hiding `_`-prefixed helper scenes like `_Corner Cam`) with an **ON AIR** highlight.
 * **Audio safety** — 1-click toggles for `Stream Mic` and `Desktop Audio`, plus automatic mic-lock UI when on a `Step Away` / `Muted` scene.
-* **2-click Go Live / End Stream guard** — prevents accidental starts/stops with a 3.5s Effect `Subscription` confirmation timeout and live broadcast clock.
+* **2-click Go Live / End Stream guard** — prevents accidental starts/stops with a 3.5s Effect `Subscription` confirmation timeout and live broadcast clock. End Stream also stops every extra Aitum Multistream destination (like X), which otherwise keeps streaming; the virtual camera stays on.
 * **Capture relinking** — every 4s it checks the Brave, T3 Code, Ghostty and Android Emulator window captures and the camera, and relinks any that point at a closed window or a camera that came back under a new device ID, so reopening an app or restarting a virtual camera never leaves a black scene.
 * **Styled after [ui.effect.website](https://ui.effect.website/)** — zinc palette, Inter + JetBrains Mono (bundled, SIL OFL), Lucide icons.
 * **Native floating macOS window** — toggleable **Pin on Top**, remembers window position across displays, draggable titlebar, and quick-launch buttons for OBS, Social Stream, and Brave.

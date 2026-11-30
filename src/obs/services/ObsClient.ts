@@ -1,6 +1,7 @@
 import { Clock, Context, Deferred, Effect, HashMap, Layer, Option, Ref, Schema, type Scope, Stream, SubscriptionRef } from "effect"
 import { Socket } from "effect/socket"
 import {
+  activeExtraStreams,
   applyObsEvent,
   type CameraBinding,
   type CameraDevice,
@@ -23,6 +24,7 @@ import {
   InputSettingsResponse,
   isResyncEvent,
   type ObsFrame,
+  OutputListResponse,
   parseTimecode,
   PropertyItemsResponse,
   RPC_VERSION,
@@ -208,12 +210,24 @@ export class ObsClient extends Context.Service<ObsClient, {
       const command = (requestType: string, requestData: Record<string, unknown> = {}) =>
         Effect.asVoid(request(requestType, requestData, EmptyResponse))
 
+      const stopExtraStreams = request("GetOutputList", {}, OutputListResponse).pipe(
+        Effect.flatMap(({ outputs }) =>
+          Effect.forEach(activeExtraStreams(outputs), (outputName) => command("StopOutput", { outputName }), {
+            discard: true
+          })
+        )
+      )
+
       return ObsClient.of({
         state: SubscriptionRef.changes(state),
         setScene: (sceneName) => command("SetCurrentProgramScene", { sceneName }),
         toggleInputMute: (inputName) => command("ToggleInputMute", { inputName }),
         startStream: command("StartStream"),
-        stopStream: command("StopStream"),
+        stopStream: Effect.gen(function*() {
+          const main = yield* Effect.exit(command("StopStream"))
+          yield* stopExtraStreams
+          return yield* main
+        }),
         windowBinding: (inputName) =>
           Effect.all({
             settings: request("GetInputSettings", { inputName }, InputSettingsResponse),

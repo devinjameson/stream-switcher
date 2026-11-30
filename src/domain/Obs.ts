@@ -158,6 +158,21 @@ export const pickReplacementWindow = (
   return ownWindows[0]?.id ?? null
 }
 
+export interface ObsOutput {
+  readonly outputName: string
+  readonly outputActive: boolean
+}
+
+const EXTRA_STREAM_PREFIX = "aitum_multi_output_"
+
+/**
+ * Aitum Multistream sends each extra destination (like X) through its own
+ * output that keeps running after the main stream stops, so ending the stream
+ * stops these too. Recording and the virtual camera are left alone.
+ */
+export const activeExtraStreams = (outputs: ReadonlyArray<ObsOutput>): ReadonlyArray<string> =>
+  outputs.filter((o) => o.outputActive && o.outputName.startsWith(EXTRA_STREAM_PREFIX)).map((o) => o.outputName)
+
 export const CAMERA_INPUT = "Opal Composer Camera"
 
 export interface CameraDevice {

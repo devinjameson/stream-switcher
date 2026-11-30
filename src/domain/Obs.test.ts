@@ -1,5 +1,6 @@
 import { assert, describe, it } from "@effect/vitest"
 import {
+  activeExtraStreams,
   applyObsEvent,
   describeScene,
   formatStreamClock,
@@ -42,6 +43,20 @@ describe("pickReplacementWindow", () => {
 
   it("ignores the empty window entry", () => {
     assert.isNull(pickReplacementWindow({ boundId: 99, windows: [{ name: "[Ghostty]", id: 0 }] }, "Ghostty"))
+  })
+})
+
+describe("activeExtraStreams", () => {
+  it("picks running Aitum outputs only", () => {
+    assert.deepStrictEqual(
+      activeExtraStreams([
+        { outputName: "adv_stream", outputActive: true },
+        { outputName: "virtualcam_output", outputActive: true },
+        { outputName: "aitum_multi_output_X", outputActive: true },
+        { outputName: "aitum_multi_output_YouTube", outputActive: false }
+      ]),
+      ["aitum_multi_output_X"]
+    )
   })
 })
 

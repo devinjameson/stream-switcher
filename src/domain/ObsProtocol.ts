@@ -68,6 +68,10 @@ export const StreamStatusResponse = Schema.Struct({
   outputTimecode: Schema.String
 })
 
+export const OutputListResponse = Schema.Struct({
+  outputs: Schema.Array(Schema.Struct({ outputName: Schema.String, outputActive: Schema.Boolean }))
+})
+
 export const InputSettingsResponse = Schema.Struct({
   inputSettings: Schema.Struct({
     window: Schema.optionalKey(Schema.Number),

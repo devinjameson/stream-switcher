@@ -65,6 +65,7 @@ export class FakeObsServer {
     { name: "Opal Composer", id: "opal-1", enabled: true }
   ]
   boundCamera = "opal-1"
+  readonly sideOutputs = new Map([["virtualcam_output", true], ["aitum_multi_output_X", false]])
   failNextCommand: string | null = null
   running = true
   private readonly clients = new Set<FakeObsSocket>()
@@ -153,6 +154,20 @@ export class FakeObsServer {
         this.snapshot = { ...this.snapshot, streaming: outputActive }
         return { ok: true, event: { eventType: "StreamStateChanged", eventData: { outputActive } } }
       }
+      case "GetOutputList":
+        return {
+          ok: true,
+          data: {
+            outputs: [
+              { outputName: "adv_stream", outputActive: this.snapshot.streaming },
+              ...[...this.sideOutputs].map(([outputName, outputActive]) => ({ outputName, outputActive }))
+            ]
+          }
+        }
+      case "StopOutput":
+        if (this.sideOutputs.get(requestData.outputName) !== true) return { ok: false, comment: "Output not active" }
+        this.sideOutputs.set(requestData.outputName, false)
+        return { ok: true }
       case "GetInputSettings":
         return requestData.inputName === CAMERA_INPUT
           ? { ok: true, data: { inputSettings: { device: this.boundCamera, device_name: "Opal Composer" } } }

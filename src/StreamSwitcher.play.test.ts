@@ -112,6 +112,22 @@ it.layer(Layer.mergeAll(TestHost.layer(), FakePlatform), { buildPerTest: true })
       yield* play.expect(clock).toHaveText("00:00:00")
     }))
 
+  it.effect("ends the extra X stream with the main one and leaves the virtual camera on", () =>
+    Effect.gen(function*() {
+      const play = yield* connected
+      const obs = yield* FakeObs
+      yield* play.click(button("Go Live"))
+      yield* play.click(button("Confirm Go Live?"))
+      obs.sideOutputs.set("aitum_multi_output_X", true)
+
+      yield* play.click(button("End Stream"))
+      yield* play.click(button("Confirm End?"))
+      assert.isFalse(obs.snapshot.streaming)
+      assert.isFalse(obs.sideOutputs.get("aitum_multi_output_X"))
+      assert.isTrue(obs.sideOutputs.get("virtualcam_output"))
+      yield* play.expect(alert).toBeAbsent()
+    }))
+
   it.effect("shows an OBS failure and clears it on the next click", () =>
     Effect.gen(function*() {
       const play = yield* connected
