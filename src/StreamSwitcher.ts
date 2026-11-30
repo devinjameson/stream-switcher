@@ -134,10 +134,10 @@ export class RelinkCaptures extends Command.Service<RelinkCaptures>()(
 ) {
   static readonly layer = this.toLayer(
     ObsClient.useSync((obs) => () => {
-      const windows = Effect.forEach(WINDOW_CAPTURE_SOURCES, ({ inputName, appName }) =>
+      const windows = Effect.forEach(WINDOW_CAPTURE_SOURCES, ({ inputName, appName, title }) =>
         obs.windowBinding(inputName).pipe(
           Effect.flatMap((binding) => {
-            const windowId = pickReplacementWindow(binding, appName)
+            const windowId = pickReplacementWindow(binding, appName, title)
             return windowId === null
               ? Effect.succeed([])
               : Effect.as(obs.bindWindow(inputName, windowId), [inputName])

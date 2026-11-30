@@ -143,6 +143,17 @@ it.layer(Layer.mergeAll(TestHost.layer(), FakePlatform), { buildPerTest: true })
       yield* play.expect(notice).toBeAbsent()
     }))
 
+  it.effect("relinks the emulator to its phone window, never its toolbar", () =>
+    Effect.gen(function*() {
+      const play = yield* connected
+      const obs = yield* FakeObs
+
+      obs.windows = obs.windows.map((w) => w.id === 105 ? { ...w, id: 205 } : w.id === 104 ? { ...w, id: 204 } : w)
+      yield* TestClock.adjust("4 seconds")
+      assert.strictEqual(obs.bound.get("Android Emulator"), 205)
+      yield* play.expect(notice).toHaveText(/Relinked Android Emulator/)
+    }))
+
   it.effect("relinks the camera when it comes back under a new device id", () =>
     Effect.gen(function*() {
       const play = yield* connected

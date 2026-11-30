@@ -80,7 +80,7 @@ export class ObsCommandError extends Data.TaggedError("ObsCommandError")<{
   readonly reason: string
 }> {}
 
-export type SceneIcon = "camera" | "browser" | "code" | "terminal" | "guest" | "away" | "scene"
+export type SceneIcon = "camera" | "browser" | "code" | "terminal" | "guest" | "phone" | "away" | "scene"
 
 export interface SceneMeta {
   readonly icon: SceneIcon
@@ -108,6 +108,9 @@ export const describeScene = (sceneName: string): SceneMeta => {
   if (has("code")) {
     return scene("code", has("brave") ? "T3 Code and Brave side by side" : "T3 Code full screen")
   }
+  if (has("emulator", "android")) {
+    return scene("phone", has("brave") ? "Android emulator and Brave side by side" : "Android emulator full screen")
+  }
   if (has("brave")) return scene("browser", "Stream browser full screen")
   if (has("friend", "guest")) return scene("guest", "Both cameras side by side")
   if (has("camera only")) return scene("camera", "Safe fullscreen camera")
@@ -117,12 +120,14 @@ export const describeScene = (sceneName: string): SceneMeta => {
 export interface WindowCaptureSource {
   readonly inputName: string
   readonly appName: string
+  readonly title?: string
 }
 
 export const WINDOW_CAPTURE_SOURCES: ReadonlyArray<WindowCaptureSource> = [
   { inputName: "Brave Stream Browser", appName: "Brave Browser" },
   { inputName: "T3 Code Window", appName: "T3 Code" },
-  { inputName: "Ghostty Terminal", appName: "Ghostty" }
+  { inputName: "Ghostty Terminal", appName: "Ghostty" },
+  { inputName: "Android Emulator", appName: "qemu-system-aarch64", title: "Android Emulator" }
 ]
 
 export interface CaptureWindow {
@@ -138,13 +143,17 @@ export interface WindowBinding {
 /**
  * macOS gives a reopened window a new id, which leaves an OBS window capture
  * pointing at nothing and rendering black. Returns the id to rebind to, or
- * null when the bound window is still open or the app has no window.
+ * null when the bound window is still open or the app has no window. A title
+ * narrows an app with several windows, like the emulator and its toolbar.
  */
 export const pickReplacementWindow = (
   binding: WindowBinding,
-  appName: string
+  appName: string,
+  title = ""
 ): number | null => {
-  const ownWindows = binding.windows.filter((w) => w.id !== 0 && w.name.startsWith(`[${appName}`))
+  const ownWindows = binding.windows.filter((w) =>
+    w.id !== 0 && w.name.startsWith(`[${appName}`) && w.name.includes(title)
+  )
   if (ownWindows.some((w) => w.id === binding.boundId)) return null
   return ownWindows[0]?.id ?? null
 }

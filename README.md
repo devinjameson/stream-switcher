@@ -12,7 +12,7 @@ Designed to sit in the corner of a non-streaming display so you can click scenes
 * **1-click scene switching** — dynamically lists OBS scenes (hiding `_`-prefixed helper scenes like `_Corner Cam`) with an **ON AIR** highlight.
 * **Audio safety** — 1-click toggles for `Stream Mic` and `Desktop Audio`, plus automatic mic-lock UI when on a `Step Away` / `Muted` scene.
 * **2-click Go Live / End Stream guard** — prevents accidental starts/stops with a 3.5s Effect `Subscription` confirmation timeout and live broadcast clock.
-* **Capture relinking** — every 4s it checks the Brave, T3 Code and Ghostty window captures and the camera, and relinks any that point at a closed window or a camera that came back under a new device ID, so reopening an app or restarting a virtual camera never leaves a black scene.
+* **Capture relinking** — every 4s it checks the Brave, T3 Code, Ghostty and Android Emulator window captures and the camera, and relinks any that point at a closed window or a camera that came back under a new device ID, so reopening an app or restarting a virtual camera never leaves a black scene.
 * **Styled after [ui.effect.website](https://ui.effect.website/)** — zinc palette, Inter + JetBrains Mono (bundled, SIL OFL), Lucide icons.
 * **Native floating macOS window** — toggleable **Pin on Top**, remembers window position across displays, draggable titlebar, and quick-launch buttons for OBS, Social Stream, and Brave.
 
@@ -47,7 +47,7 @@ pnpm build:app   # Build Effect UI bundle + compile & sign /Applications/Stream 
 
 ## OBS setup
 
-`obs/configure_obs.py` writes a complete OBS setup: a 1080p60 profile streaming to Twitch (key left blank), five scenes (Me + Friend; Cams + Brave; Cams + T3 Code + Brave; Cams + Ghostty + Brave; Step Away), a Social Stream chat overlay, and obs-websocket with a generated password. "Cams" means your rounded corner cam with a friend's stacked above it. **It overwrites your current OBS profile and scene collection**, so quit OBS first. Add extra destinations like YouTube or X as outputs in the Aitum Multistream dock; they share the main encode.
+`obs/configure_obs.py` writes a complete OBS setup: a 1080p60 profile streaming to Twitch (key left blank), six scenes (Me + Friend; Cams + Brave; Cams + T3 Code + Brave; Cams + Ghostty + Brave; Step Away; Cams + Emulator + Brave), a Social Stream chat overlay, and obs-websocket with a generated password. "Cams" means your rounded corner cam with a friend's stacked above it. **It overwrites your current OBS profile and scene collection**, so quit OBS first. Add extra destinations like YouTube or X as outputs in the Aitum Multistream dock; they share the main encode.
 
 ```sh
 STREAM_CAMERA="Opal Composer" python3 obs/configure_obs.py

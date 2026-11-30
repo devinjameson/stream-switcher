@@ -18,6 +18,7 @@ export const sampleSnapshot: ObsSnapshot = {
     { sceneName: "2 - Cams + Brave" },
     { sceneName: "4 - Cams + Ghostty + Brave" },
     { sceneName: "5 - Step Away (Muted)" },
+    { sceneName: "6 - Cams + Emulator + Brave" },
     { sceneName: "_Corner Cam" }
   ],
   currentScene: "1 - Me + Friend",
@@ -54,9 +55,11 @@ export class FakeObsServer {
   windows: ReadonlyArray<CaptureWindow> = [
     { name: "[Brave Browser] Stream", id: 101 },
     { name: "[T3 Code (Beta)] T3 Code (Beta)", id: 102 },
-    { name: "[Ghostty] ~", id: 103 }
+    { name: "[Ghostty] ~", id: 103 },
+    { name: "[qemu-system-aarch64] Window", id: 104 },
+    { name: "[qemu-system-aarch64] Android Emulator - Pixel:5554", id: 105 }
   ]
-  readonly bound = new Map([["Brave Stream Browser", 101], ["T3 Code Window", 102], ["Ghostty Terminal", 103]])
+  readonly bound = new Map([["Brave Stream Browser", 101], ["T3 Code Window", 102], ["Ghostty Terminal", 103], ["Android Emulator", 105]])
   cameras: ReadonlyArray<CameraDevice> = [
     { name: "Studio Display Camera", id: "studio-1", enabled: true },
     { name: "Opal Composer", id: "opal-1", enabled: true }

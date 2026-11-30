@@ -14,7 +14,9 @@ const windows = [
   { name: "[Brave Browser] Stream", id: 10 },
   { name: "[Ghostty] ~", id: 20 },
   { name: "[Ghostty] scratch", id: 21 },
-  { name: "[T3 Code (Beta)] T3 Code (Beta)", id: 30 }
+  { name: "[T3 Code (Beta)] T3 Code (Beta)", id: 30 },
+  { name: "[qemu-system-aarch64] Window", id: 40 },
+  { name: "[qemu-system-aarch64] Android Emulator - Pixel:5554", id: 41 }
 ]
 
 describe("pickReplacementWindow", () => {
@@ -28,6 +30,10 @@ describe("pickReplacementWindow", () => {
 
   it("matches app names that carry a suffix", () => {
     assert.strictEqual(pickReplacementWindow({ boundId: 99, windows }, "T3 Code"), 30)
+  })
+
+  it("picks the window with the title when the app has several", () => {
+    assert.strictEqual(pickReplacementWindow({ boundId: 99, windows }, "qemu-system-aarch64", "Android Emulator"), 41)
   })
 
   it("never rebinds to another app's window", () => {
@@ -68,6 +74,7 @@ describe("describeScene", () => {
         "3 - Cams + T3 Code + Brave",
         "4 - Cams + Ghostty + Brave",
         "5 - Step Away (Muted)",
+        "6 - Cams + Emulator + Brave",
         "Intro"
       ].map((name) => {
         const { icon, title, isAway } = describeScene(name)
@@ -79,6 +86,7 @@ describe("describeScene", () => {
         { icon: "code", title: "Cams + T3 Code + Brave", isAway: false },
         { icon: "terminal", title: "Cams + Ghostty + Brave", isAway: false },
         { icon: "away", title: "Step Away (Muted)", isAway: true },
+        { icon: "phone", title: "Cams + Emulator + Brave", isAway: false },
         { icon: "scene", title: "Intro", isAway: false }
       ]
     )

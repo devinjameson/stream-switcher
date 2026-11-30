@@ -288,6 +288,7 @@ source_names = [
     "Brave Stream Browser",
     "T3 Code Window",
     "Ghostty Terminal",
+    "Android Emulator",
     "Stream Mic",
     "Desktop Audio",
     "Featured Chat Popup",
@@ -300,6 +301,7 @@ source_names = [
     "3 - Cams + T3 Code + Brave",
     "4 - Cams + Ghostty + Brave",
     "5 - Step Away (Muted)",
+    "6 - Cams + Emulator + Brave",
 ]
 source_uuids = {name: make_uuid() for name in source_names}
 
@@ -410,6 +412,30 @@ sources = [
         "id": "screen_capture",
         "versioned_id": "screen_capture",
         "settings": window_capture("com.mitchellh.ghostty"),
+        "mixers": 0,
+        "sync": 0,
+        "flags": 0,
+        "volume": 1.0,
+        "balance": 0.5,
+        "enabled": True,
+        "muted": True,
+        "push-to-mute": False,
+        "push-to-mute-delay": 0,
+        "push-to-talk": False,
+        "push-to-talk-delay": 0,
+        "hotkeys": {},
+        "deinterlace_mode": 0,
+        "deinterlace_field_order": 0,
+        "monitoring_type": 0,
+        "private_settings": {},
+    },
+    {
+        "prev_ver": 536870914,
+        "name": "Android Emulator",
+        "uuid": source_uuids["Android Emulator"],
+        "id": "screen_capture",
+        "versioned_id": "screen_capture",
+        "settings": window_capture(""),
         "mixers": 0,
         "sync": 0,
         "flags": 0,
@@ -711,6 +737,7 @@ SCENES = [
     ("4 - Cams + Ghostty + Brave", beside_brave("Ghostty Terminal")),
     # Step Away intentionally has no mic, desktop audio or friend, so it is guaranteed silent.
     ("5 - Step Away (Muted)", [("Step Away Card", FULL)]),
+    ("6 - Cams + Emulator + Brave", beside_brave("Android Emulator")),
 ]
 
 
